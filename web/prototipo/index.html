@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prototipo baja fidelidad: aporte en especie verificable</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font: 15px/1.45 system-ui, sans-serif; color: #222; background: #f2f2f2; margin: 0; }
+  header { background: #ddd; border-bottom: 2px dashed #888; padding: 10px 16px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  header b { margin-right: auto; }
+  header a { padding: 6px 12px; border: 2px solid #666; border-radius: 4px; color: #222; text-decoration: none; background: #fff; }
+  header a.on { background: #666; color: #fff; }
+  main { max-width: 760px; margin: 16px auto; padding: 0 12px 60px; }
+  .box { background: #fff; border: 2px dashed #888; border-radius: 6px; padding: 14px; margin-bottom: 16px; }
+  h2, h3 { margin: 0 0 10px; }
+  label { display: block; font-size: 13px; color: #555; margin: 8px 0 2px; }
+  input, select, textarea, button { font: inherit; padding: 6px 8px; border: 2px solid #777; border-radius: 4px; background: #fff; }
+  button { cursor: pointer; background: #e4e4e4; }
+  button.main { background: #555; color: #fff; }
+  button.small { padding: 3px 8px; font-size: 13px; }
+  .row { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 6px; }
+  .row > * { flex: 1; min-width: 90px; }
+  .row > button { flex: 0; }
+  .nota { background: #fff3a8; border: 1px solid #c9b200; padding: 6px 10px; font-size: 13px; margin: 8px 0; transform: rotate(-.4deg); }
+  .tag { display: inline-block; border: 2px solid #666; border-radius: 12px; padding: 1px 10px; font-size: 13px; background: #eee; }
+  .tag.final { background: #666; color: #fff; }
+  .mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; word-break: break-all; color: #555; }
+  .aporte { border-top: 1px dashed #aaa; padding-top: 10px; margin-top: 10px; }
+  .aporte:first-child { border-top: 0; margin-top: 0; padding-top: 0; }
+  .linea { border-left: 3px solid #666; margin-left: 8px; padding-left: 14px; }
+  .evento { position: relative; padding-bottom: 14px; }
+  .evento::before { content: ""; position: absolute; left: -22px; top: 4px; width: 12px; height: 12px; border-radius: 50%; background: #666; border: 2px solid #fff; }
+  .evento.mal::before { background: #b00020; }
+  .ok { color: #1b6e2d; font-weight: 600; }
+  .mal { color: #b00020; font-weight: 600; }
+  .veredicto { padding: 12px; border: 3px solid; border-radius: 6px; margin-bottom: 14px; font-weight: 600; }
+  .veredicto.ok { border-color: #1b6e2d; background: #eaf6ec; }
+  .veredicto.mal { border-color: #b00020; background: #fbeaec; }
+  .centro { text-align: center; }
+  .vacio { color: #777; font-style: italic; }
+  .dev { border-color: #b00020; }
+</style>
+</head>
+<body>
+<header>
+  <b>Prototipo (baja fidelidad)</b>
+  <a href="#/" id="nav-f">1. Fundación</a>
+  <a href="#/donante" id="nav-d">2. Donante (tras escanear QR)</a>
+</header>
+<main id="app"></main>
+
+<script>
+/* ---------- Núcleo: canonicalización + hash (la misma lógica que irá en /core) ---------- */
+function canon(v) {
+  if (Array.isArray(v)) return '[' + v.map(canon).join(',') + ']';
+  if (v && typeof v === 'object') {
+    return '{' + Object.keys(v).filter(k => v[k] !== undefined).sort()
+      .map(k => JSON.stringify(k) + ':' + canon(v[k])).join(',') + '}';
+  }
+  return JSON.stringify(v);
+}
+async function sha256(texto) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(texto));
+  return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+const rand = n => [...crypto.getRandomValues(new Uint8Array(n))].map(b => b.toString(16).padStart(2, '0')).join('');
+
+/* ---------- "Backend" simulado: localStorage ---------- */
+const load = () => JSON.parse(localStorage.getItem('aportes') || '[]');
+const save = a => localStorage.setItem('aportes', JSON.stringify(a));
+const ledger = () => JSON.parse(localStorage.getItem('ledger') || '{}'); // simula Stellar
+async function anclar(hash) { // en el producto real: transacción con memo_hash en Stellar
+  const tx = rand(32), l = ledger();
+  l[tx] = { hash, ts: new Date().toISOString() };
+  localStorage.setItem('ledger', JSON.stringify(l));
+  return tx;
+}
+
+/* ---------- Modelo: aporte con eventos encadenados ---------- */
+const DESTINOS = ['Refuerzo escolar y lectura', 'Acompañamiento emocional', 'Exploración y curiosidad'];
+const ESTADOS = {
+  recibido: 'Recibido', en_inventario: 'En inventario',
+  entregado: 'Entregado a los niños', uso_interno: 'Uso interno de la fundación'
+};
+const FINALES = ['entregado', 'uso_interno'];
+
+async function hashEvento(recibo, ev, prev) {
+  const reciboHash = await sha256(canon(recibo));
+  return sha256(canon({ reciboHash, prev, evento: { tipo: ev.tipo, fecha: ev.fecha, destino: ev.destino, nota: ev.nota } }));
+}
+async function agregarEvento(aporte, tipo, destino, nota) {
+  const ev = { tipo, fecha: new Date().toISOString(), destino: destino || '', nota: nota || '' };
+  const prev = aporte.eventos.length ? aporte.eventos[aporte.eventos.length - 1].hash : '';
+  ev.hash = await hashEvento(aporte.recibo, ev, prev);
+  ev.tx = await anclar(ev.hash);
+  aporte.eventos.push(ev);
+}
+async function verificar(aporte) {
+  const l = ledger(); let prev = ''; const res = [];
+  for (const ev of aporte.eventos) {
+    const calc = await hashEvento(aporte.recibo, ev, prev);
+    const enCadena = l[ev.tx] && l[ev.tx].hash;
+    res.push({ ev, ok: calc === ev.hash && enCadena === calc });
+    prev = ev.hash;
+  }
+  return res;
+}
+const estadoActual = a => a.eventos[a.eventos.length - 1].tipo;
+
+/* ---------- Utilidades de UI ---------- */
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmt = iso => new Date(iso).toLocaleString('es-CO', { dateStyle: 'medium', timeStyle: 'short' });
+const resumenItems = a => a.recibo.items.map(i => `${i.cantidad} ${esc(i.unidad)} de ${esc(i.tipo)}`).join(', ');
+const $ = s => document.querySelector(s);
+
+function qrSvg(hash) { // QR SIMULADO: parece un QR pero no codifica nada. Solo para el prototipo.
+  const N = 21, c = 6; let r = '';
+  const finder = (i, j) => [[0, 0], [0, N - 7], [N - 7, 0]].some(([a, b]) => i >= a && i < a + 7 && j >= b && j < b + 7);
+  const finderOn = (i, j) => [[0, 0], [0, N - 7], [N - 7, 0]].some(([a, b]) => {
+    const x = i - a, y = j - b; if (x < 0 || y < 0 || x > 6 || y > 6) return false;
+    return x === 0 || y === 0 || x === 6 || y === 6 || (x >= 2 && x <= 4 && y >= 2 && y <= 4);
+  });
+  for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
+    const on = finder(i, j) ? finderOn(i, j) : ((parseInt(hash[(i * N + j) % 64], 16) >> ((i * j) % 4)) & 1);
+    if (on) r += `<rect x="${j * c}" y="${i * c}" width="${c}" height="${c}"/>`;
+  }
+  return `<svg viewBox="0 0 ${N * c} ${N * c}" width="150" height="150" style="background:#fff;border:6px solid #fff;outline:2px solid #666">${r}</svg>`;
+}
+
+/* ---------- Vista 1: Fundación ---------- */
+function vistaFundacion() {
+  const aportes = load().slice().reverse();
+  $('#app').innerHTML = `
+  <div class="box">
+    <h2>Registrar aporte en especie</h2>
+    <div class="nota">Pantalla de la fundación. Quién la usa y qué campos pedir está por definir con el equipo.</div>
+    <form id="form">
+      <label>Donante (opcional, puede ser un alias)</label>
+      <input name="alias" placeholder="Ej: Familia Pérez / Empresa X">
+      <label>Ítems recibidos</label>
+      <div id="items"></div>
+      <button type="button" class="small" id="add">+ ítem</button>
+      <label>Observaciones</label>
+      <textarea name="obs" rows="2" style="width:100%"></textarea>
+      <p><button class="main" type="submit">Registrar y generar QR</button>
+         <button type="button" id="demo">Cargar ejemplo completo</button>
+         <button type="button" id="reset" class="small">Borrar todo</button></p>
+    </form>
+  </div>
+  <div class="box">
+    <h2>Aportes registrados (${aportes.length})</h2>
+    ${aportes.length ? aportes.map(tarjeta).join('') : '<p class="vacio">Aún no hay aportes.</p>'}
+  </div>`;
+  agregarFila();
+  $('#add').onclick = agregarFila;
+  $('#form').onsubmit = registrar;
+  $('#demo').onclick = cargarEjemplo;
+  $('#reset').onclick = () => { if (confirm('¿Borrar todos los datos del prototipo?')) { localStorage.clear(); render(); } };
+  document.querySelectorAll('[data-accion]').forEach(b => b.onclick = accion);
+}
+function agregarFila() {
+  const d = document.createElement('div'); d.className = 'row';
+  d.innerHTML = `
+    <div><select name="tipo"><option>mercado</option><option>kit de aseo</option><option>juguete</option><option>útiles</option><option>alimentos</option><option>libros</option><option>otro</option></select></div>
+    <div><input name="cantidad" type="number" min="1" value="1" aria-label="cantidad"></div>
+    <div><input name="unidad" value="unidades" aria-label="unidad"></div>
+    <button type="button" class="small" title="quitar">✕</button>`;
+  d.querySelector('button').onclick = () => d.remove();
+  $('#items').appendChild(d);
+}
+function tarjeta(a) {
+  const est = estadoActual(a), final = FINALES.includes(est);
+  let acciones = '';
+  if (est === 'recibido') acciones = `<button class="small" data-accion="inventario" data-id="${a.recibo.id}">Pasar a inventario</button>`;
+  if (est === 'en_inventario') acciones = `
+    <select id="dest-${a.recibo.id}">${DESTINOS.map(d => `<option>${d}</option>`).join('')}</select>
+    <button class="small" data-accion="entregar" data-id="${a.recibo.id}">Entregar al programa</button>
+    <button class="small" data-accion="interno" data-id="${a.recibo.id}">Marcar uso interno</button>`;
+  return `<div class="aporte">
+    <div><b>${resumenItems(a)}</b> · ${fmt(a.recibo.fecha)} · <span class="tag ${final ? 'final' : ''}">${ESTADOS[est]}</span></div>
+    <div class="mono">ID ${a.recibo.id.slice(0, 8)} · hash ${a.eventos[0].hash.slice(0, 16)}…</div>
+    <div style="margin-top:6px">${acciones}
+      <a href="#/donante/${a.recibo.id}"><button class="small">Ver como donante (escanear QR)</button></a></div>
+  </div>`;
+}
+async function registrar(e) {
+  e.preventDefault();
+  const f = e.target;
+  const items = [...document.querySelectorAll('#items .row')].map(r => ({
+    tipo: r.querySelector('[name=tipo]').value,
+    cantidad: Math.max(1, parseInt(r.querySelector('[name=cantidad]').value) || 1),
+    unidad: r.querySelector('[name=unidad]').value || 'unidades'
+  }));
+  if (!items.length) return alert('Agrega al menos un ítem');
+  const aporte = await crearAporte(f.alias.value.trim(), items, f.obs.value.trim());
+  const todos = load(); todos.push(aporte); save(todos);
+  location.hash = '#/donante/' + aporte.recibo.id + '?nuevo';
+}
+async function crearAporte(alias, items, obs) {
+  const recibo = {
+    version: 0, id: crypto.randomUUID(), fecha: new Date().toISOString(),
+    fundacion: { nombre: 'Fundación Semillas de Amor La Calera' },
+    donante: alias ? { alias } : undefined, items, observaciones: obs || undefined, salt: rand(16)
+  };
+  const aporte = { recibo: JSON.parse(JSON.stringify(recibo)), eventos: [] };
+  await agregarEvento(aporte, 'recibido', '', 'Aporte recibido y registrado');
+  return aporte;
+}
+async function accion(e) {
+  const id = e.target.dataset.id, todos = load(), a = todos.find(x => x.recibo.id === id);
+  const k = e.target.dataset.accion;
+  if (k === 'inventario') await agregarEvento(a, 'en_inventario', 'Bodega de la fundación', 'Ingresó al inventario');
+  if (k === 'entregar') { const d = $('#dest-' + id).value; await agregarEvento(a, 'entregado', d, 'Entregado a los niños del programa'); }
+  if (k === 'interno') await agregarEvento(a, 'uso_interno', 'Funcionamiento de la fundación', 'Se quedó para el funcionamiento de la fundación');
+  save(todos); render();
+}
+async function cargarEjemplo() {
+  const todos = load();
+  const a = await crearAporte('Familia Ejemplo', [{ tipo: 'mercado', cantidad: 3, unidad: 'bolsas' }, { tipo: 'útiles', cantidad: 20, unidad: 'kits' }], 'Ejemplo de demostración');
+  await agregarEvento(a, 'en_inventario', 'Bodega de la fundación', 'Ingresó al inventario');
+  await agregarEvento(a, 'entregado', DESTINOS[0], 'Entregado a los niños del programa');
+  todos.push(a); save(todos); render();
+}
+
+/* ---------- Vista 2: Donante ---------- */
+async function vistaDonante(id, nuevo) {
+  const todos = load();
+  if (!id) {
+    $('#app').innerHTML = `<div class="box"><h2>Vista del donante</h2>
+      <div class="nota">Aquí se llega escaneando el QR. Elige un aporte para simularlo.</div>
+      ${todos.length ? todos.slice().reverse().map(a => `<p><a href="#/donante/${a.recibo.id}">${resumenItems(a)} · ${fmt(a.recibo.fecha)}</a></p>`).join('') : '<p class="vacio">No hay aportes. Crea uno en "Fundación".</p>'}</div>`;
+    return;
+  }
+  const a = todos.find(x => x.recibo.id === id);
+  if (!a) { $('#app').innerHTML = '<div class="box mal">No se encontró este aporte.</div>'; return; }
+  const res = await verificar(a), todoOk = res.every(r => r.ok), est = estadoActual(a);
+  const ultimo = a.eventos[a.eventos.length - 1];
+  let retro = '';
+  if (est === 'uso_interno') retro = 'Tu aporte se quedó para el funcionamiento de la fundación.';
+  else if (est === 'entregado') retro = `Tu aporte llegó a los niños: ${esc(ultimo.destino)}.`;
+  else retro = 'Tu aporte está en la fundación y aún no tiene destino final.';
+  $('#app').innerHTML = `
+  ${nuevo ? `<div class="box centro"><h3>Aporte registrado: entrega este QR al donante</h3>${qrSvg(a.eventos[0].hash)}
+     <div class="mono">QR simulado → ${esc(location.href.split('?')[0])}</div>
+     <div class="nota">En el producto real será un QR de verdad que abre esta misma página.</div></div>` : ''}
+  <div class="box">
+    <h2>Tu aporte</h2>
+    <div class="veredicto ${todoOk ? 'ok' : 'mal'}">${todoOk
+      ? '✔ Verificado: los datos coinciden con lo anclado en Stellar.'
+      : '✘ No verificado: los datos no coinciden con lo anclado en Stellar.'}</div>
+    <p><b>${resumenItems(a)}</b><br>Recibido el ${fmt(a.recibo.fecha)} por ${esc(a.recibo.fundacion.nombre)}</p>
+    <p><span class="tag ${FINALES.includes(est) ? 'final' : ''}">${ESTADOS[est]}</span></p>
+    <p><b>${retro}</b></p>
+    <h3>Recorrido</h3>
+    <div class="linea">${res.map(({ ev, ok }) => `
+      <div class="evento ${ok ? '' : 'mal'}">
+        <b>${ESTADOS[ev.tipo]}</b> · ${fmt(ev.fecha)}<br>
+        ${ev.destino ? esc(ev.destino) + '<br>' : ''}
+        <span class="${ok ? 'ok' : 'mal'}">${ok ? 'huella coincide' : 'huella NO coincide'}</span>
+        <div class="mono">hash ${ev.hash.slice(0, 20)}…<br>tx Stellar (simulada) ${ev.tx.slice(0, 20)}…</div>
+      </div>`).join('')}</div>
+    <div class="nota">No se muestran fotos ni nombres de los niños. Solo el destino general.</div>
+  </div>
+  <div class="box dev">
+    <h3>Solo prototipo</h3>
+    <p>Simula que alguien altera el recibo después de anclado y mira cómo falla la verificación.</p>
+    <button id="alterar">Alterar cantidad del primer ítem</button>
+    <button id="restaurar">Restaurar</button>
+  </div>`;
+  $('#alterar').onclick = () => mutar(id, 1);
+  $('#restaurar').onclick = () => mutar(id, -1);
+}
+function mutar(id, delta) {
+  const todos = load(), a = todos.find(x => x.recibo.id === id);
+  a.recibo.items[0].cantidad = Math.max(1, a.recibo.items[0].cantidad + delta);
+  save(todos); render();
+}
+
+/* ---------- Router ---------- */
+function render() {
+  const [ruta, query] = location.hash.slice(1).split('?');
+  const partes = (ruta || '/').split('/').filter(Boolean);
+  const esD = partes[0] === 'donante';
+  $('#nav-f').classList.toggle('on', !esD); $('#nav-d').classList.toggle('on', esD);
+  if (esD) vistaDonante(partes[1], query === 'nuevo'); else vistaFundacion();
+}
+addEventListener('hashchange', render);
+render();
+</script>
+</body>
+</html>

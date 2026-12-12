@@ -40,15 +40,19 @@
   .centro { text-align: center; }
   .vacio { color: #777; font-style: italic; }
   .dev { border-color: #b00020; }
+  #carga { display: none; position: fixed; inset: 0; background: rgba(255,255,255,.8); z-index: 10; align-items: center; justify-content: center; text-align: center; font-weight: 600; }
+  #carga.on { display: flex; }
+  a.tx { color: #224; }
 </style>
 </head>
 <body>
 <header>
-  <b>Prototipo (baja fidelidad)</b>
+  <b>Prototipo (baja fidelidad) · Stellar testnet</b>
   <a href="#/" id="nav-f">1. Fundación</a>
   <a href="#/donante" id="nav-d">2. Donante (tras escanear QR)</a>
 </header>
 <main id="app"></main>
+<div id="carga"><div>Firmando en Stellar testnet…<br><span id="carga-msg" style="font-weight:400"></span></div></div>
 
 <script>
 /* ---------- Núcleo: canonicalización + hash (la misma lógica que irá en /core) ---------- */
@@ -66,45 +70,119 @@ async function sha256(texto) {
 }
 const rand = n => [...crypto.getRandomValues(new Uint8Array(n))].map(b => b.toString(16).padStart(2, '0')).join('');
 
-/* ---------- "Backend" simulado: localStorage ---------- */
-const load = () => JSON.parse(localStorage.getItem('aportes') || '[]');
-const save = a => localStorage.setItem('aportes', JSON.stringify(a));
-const ledger = () => JSON.parse(localStorage.getItem('ledger') || '{}'); // simula Stellar
-async function anclar(hash) { // en el producto real: transacción con memo_hash en Stellar
-  const tx = rand(32), l = ledger();
-  l[tx] = { hash, ts: new Date().toISOString() };
-  localStorage.setItem('ledger', JSON.stringify(l));
-  return tx;
+/* ---------- "Backend": servidor local (server.js) que firma y consulta el contrato ---------- */
+async function api(ruta, cuerpo) {
+  const r = await fetch(ruta, cuerpo
+    ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo) }
+    : undefined);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || 'Error del servidor');
+  return j;
 }
+async function conCarga(msg, fn) {
+  $('#carga-msg').textContent = msg; $('#carga').classList.add('on');
+  try { return await fn(); }
+  catch (e) { alert('Error: ' + e.message); }
+  finally { $('#carga').classList.remove('on'); }
+}
+const txUrl = tx => `https://stellar.expert/explorer/testnet/tx/${tx}`;
 
-/* ---------- Modelo: aporte con eventos encadenados ---------- */
-const DESTINOS = ['Refuerzo escolar y lectura', 'Acompañamiento emocional', 'Exploración y curiosidad'];
+/* Base de datos del prototipo: localStorage (los recibos completos viven fuera de la cadena) */
+const load = () => JSON.parse(localStorage.getItem('aportes_v2') || '[]');
+const save = a => localStorage.setItem('aportes_v2', JSON.stringify(a));
+
+/* ---------- Modelo: aporte con eventos encadenados, anclados en el contrato ---------- */
+const DESTINOS = [
+  { texto: 'Refuerzo escolar y lectura', sim: 'refuerzo' },
+  { texto: 'Acompañamiento emocional', sim: 'emocional' },
+  { texto: 'Exploración y curiosidad', sim: 'exploracion' }
+];
 const ESTADOS = {
   recibido: 'Recibido', en_inventario: 'En inventario',
   entregado: 'Entregado a los niños', uso_interno: 'Uso interno de la fundación'
 };
 const FINALES = ['entregado', 'uso_interno'];
+const FN = { en_inventario: 'mover_a_inventario', entregado: 'registrar_entrega', uso_interno: 'registrar_uso_interno' };
 
-async function hashEvento(recibo, ev, prev) {
-  const reciboHash = await sha256(canon(recibo));
-  return sha256(canon({ reciboHash, prev, evento: { tipo: ev.tipo, fecha: ev.fecha, destino: ev.destino, nota: ev.nota } }));
-}
-async function agregarEvento(aporte, tipo, destino, nota) {
-  const ev = { tipo, fecha: new Date().toISOString(), destino: destino || '', nota: nota || '' };
-  const prev = aporte.eventos.length ? aporte.eventos[aporte.eventos.length - 1].hash : '';
-  ev.hash = await hashEvento(aporte.recibo, ev, prev);
-  ev.tx = await anclar(ev.hash);
-  aporte.eventos.push(ev);
-}
-async function verificar(aporte) {
-  const l = ledger(); let prev = ''; const res = [];
-  for (const ev of aporte.eventos) {
-    const calc = await hashEvento(aporte.recibo, ev, prev);
-    const enCadena = l[ev.tx] && l[ev.tx].hash;
-    res.push({ ev, ok: calc === ev.hash && enCadena === calc });
-    prev = ev.hash;
+const hashRecibo = recibo => sha256(canon(recibo));
+// Cada paso (un ítem de un evento) encadena el hash del paso anterior. El primero encadena el hash del recibo.
+const hashPaso = (prev, p) => sha256(canon({ prev, tipo: p.tipo, fecha: p.fecha, destino: p.destino, item: p.item, cantidad: p.cantidad }));
+const ultimoHash = a => {
+  for (let i = a.eventos.length - 1; i >= 0; i--) {
+    const ps = a.eventos[i].pasos; if (ps.length) return ps[ps.length - 1].hash;
   }
-  return res;
+  return a.reciboHash;
+};
+
+async function crearAporte(alias, items, obs) {
+  const recibo = {
+    version: 0, id: crypto.randomUUID(), fecha: new Date().toISOString(),
+    fundacion: { nombre: 'Fundación Semillas de Amor La Calera' },
+    donante: alias ? { alias } : undefined, items, observaciones: obs || undefined, salt: rand(16)
+  };
+  const limpio = JSON.parse(JSON.stringify(recibo));
+  const rh = await hashRecibo(limpio);
+  const r = await api('/api/aporte', { recibo_hash: rh, cantidades: items.map(i => i.cantidad) });
+  return {
+    recibo: limpio, reciboHash: rh,
+    eventos: [{ tipo: 'recibido', fecha: limpio.fecha, destino: '', nota: 'Aporte recibido y registrado', hash: rh, tx: r.tx, pasos: [] }]
+  };
+}
+// Aplica el cambio de estado a TODOS los ítems del aporte (un paso en cadena por ítem).
+async function agregarEvento(aporte, tipo, destino, nota) {
+  const sim = tipo === 'entregado' ? destino.sim : 'ninguno';
+  const fecha = new Date().toISOString();
+  let prev = ultimoHash(aporte);
+  const pasos = [];
+  for (let i = 0; i < aporte.recibo.items.length; i++) {
+    const paso = { tipo, fecha, destino: sim, item: i, cantidad: aporte.recibo.items[i].cantidad };
+    paso.prev = prev;
+    paso.hash = await hashPaso(prev, paso);
+    const cuerpo = { fn: FN[tipo], recibo_hash: aporte.reciboHash, hash_previo: prev, item: i, cantidad: paso.cantidad, evento_hash: paso.hash };
+    if (tipo === 'entregado') cuerpo.destino = sim;
+    paso.tx = (await api('/api/evento', cuerpo)).tx;
+    pasos.push(paso); prev = paso.hash;
+  }
+  aporte.eventos.push({ tipo, fecha, destino: destino ? destino.texto || '' : '', nota, pasos });
+}
+
+// Recalcula toda la cadena y la compara con lo que dice el contrato en la red.
+async function verificar(aporte) {
+  const rh = await hashRecibo(aporte.recibo);
+  let prev = rh;
+  const res = [];
+  const sumas = aporte.recibo.items.map(() => ({ en_inventario: 0, entregada: 0, uso_interno: 0 }));
+  for (const ev of aporte.eventos) {
+    let ok = true;
+    if (ev.tipo === 'recibido') ok = ev.hash === rh;
+    for (const p of ev.pasos) {
+      const calc = await hashPaso(prev, { ...p, cantidad: p.cantidad });
+      if (calc !== p.hash || p.prev !== prev) ok = false;
+      prev = p.hash;
+      const s = sumas[p.item];
+      if (s) {
+        if (p.tipo === 'en_inventario') s.en_inventario += p.cantidad;
+        if (p.tipo === 'entregado') s.entregada += p.cantidad;
+        if (p.tipo === 'uso_interno') s.uso_interno += p.cantidad;
+      }
+    }
+    res.push({ ev, ok });
+  }
+  let cadena = { ok: false, motivo: '' };
+  try {
+    const r = await api('/api/aporte/' + rh);
+    if (!r.existe) cadena.motivo = 'Este recibo no existe en la red (su contenido cambió o nunca se registró).';
+    else {
+      const c = r.aporte;
+      const cantOk = c.items.length === sumas.length && c.items.every((it, i) =>
+        it.recibida === aporte.recibo.items[i].cantidad && it.en_inventario === sumas[i].en_inventario
+        && it.entregada === sumas[i].entregada && it.uso_interno === sumas[i].uso_interno);
+      if (c.ultimo_hash !== prev) cadena.motivo = 'El historial no coincide con el último hash guardado en la red.';
+      else if (!cantOk) cadena.motivo = 'Las cantidades no coinciden con la contabilidad del contrato.';
+      else cadena.ok = true;
+    }
+  } catch (e) { cadena.motivo = 'No se pudo consultar la red: ' + e.message; }
+  return { res, cadena };
 }
 const estadoActual = a => a.eventos[a.eventos.length - 1].tipo;
 
@@ -145,7 +223,8 @@ function vistaFundacion() {
       <textarea name="obs" rows="2" style="width:100%"></textarea>
       <p><button class="main" type="submit">Registrar y generar QR</button>
          <button type="button" id="demo">Cargar ejemplo completo</button>
-         <button type="button" id="reset" class="small">Borrar todo</button></p>
+         <button type="button" id="reset" class="small">Borrar lista local</button></p>
+      <div class="nota">Cada paso es una transacción real en Stellar testnet y tarda unos segundos. Borrar la lista local no borra nada de la cadena.</div>
     </form>
   </div>
   <div class="box">
@@ -156,7 +235,7 @@ function vistaFundacion() {
   $('#add').onclick = agregarFila;
   $('#form').onsubmit = registrar;
   $('#demo').onclick = cargarEjemplo;
-  $('#reset').onclick = () => { if (confirm('¿Borrar todos los datos del prototipo?')) { localStorage.clear(); render(); } };
+  $('#reset').onclick = () => { if (confirm('¿Borrar la lista local del prototipo? (la cadena no se toca)')) { localStorage.removeItem('aportes_v2'); render(); } };
   document.querySelectorAll('[data-accion]').forEach(b => b.onclick = accion);
 }
 function agregarFila() {
@@ -174,12 +253,12 @@ function tarjeta(a) {
   let acciones = '';
   if (est === 'recibido') acciones = `<button class="small" data-accion="inventario" data-id="${a.recibo.id}">Pasar a inventario</button>`;
   if (est === 'en_inventario') acciones = `
-    <select id="dest-${a.recibo.id}">${DESTINOS.map(d => `<option>${d}</option>`).join('')}</select>
+    <select id="dest-${a.recibo.id}">${DESTINOS.map((d, i) => `<option value="${i}">${d.texto}</option>`).join('')}</select>
     <button class="small" data-accion="entregar" data-id="${a.recibo.id}">Entregar al programa</button>
     <button class="small" data-accion="interno" data-id="${a.recibo.id}">Marcar uso interno</button>`;
   return `<div class="aporte">
     <div><b>${resumenItems(a)}</b> · ${fmt(a.recibo.fecha)} · <span class="tag ${final ? 'final' : ''}">${ESTADOS[est]}</span></div>
-    <div class="mono">ID ${a.recibo.id.slice(0, 8)} · hash ${a.eventos[0].hash.slice(0, 16)}…</div>
+    <div class="mono">ID ${a.recibo.id.slice(0, 8)} · hash ${a.reciboHash.slice(0, 16)}…</div>
     <div style="margin-top:6px">${acciones}
       <a href="#/donante/${a.recibo.id}"><button class="small">Ver como donante (escanear QR)</button></a></div>
   </div>`;
@@ -193,34 +272,33 @@ async function registrar(e) {
     unidad: r.querySelector('[name=unidad]').value || 'unidades'
   }));
   if (!items.length) return alert('Agrega al menos un ítem');
-  const aporte = await crearAporte(f.alias.value.trim(), items, f.obs.value.trim());
+  const alias = f.alias.value.trim(), obs = f.obs.value.trim();
+  const aporte = await conCarga('Registrando el aporte (1 transacción)…', () => crearAporte(alias, items, obs));
+  if (!aporte) return;
   const todos = load(); todos.push(aporte); save(todos);
   location.hash = '#/donante/' + aporte.recibo.id + '?nuevo';
 }
-async function crearAporte(alias, items, obs) {
-  const recibo = {
-    version: 0, id: crypto.randomUUID(), fecha: new Date().toISOString(),
-    fundacion: { nombre: 'Fundación Semillas de Amor La Calera' },
-    donante: alias ? { alias } : undefined, items, observaciones: obs || undefined, salt: rand(16)
-  };
-  const aporte = { recibo: JSON.parse(JSON.stringify(recibo)), eventos: [] };
-  await agregarEvento(aporte, 'recibido', '', 'Aporte recibido y registrado');
-  return aporte;
-}
 async function accion(e) {
   const id = e.target.dataset.id, todos = load(), a = todos.find(x => x.recibo.id === id);
-  const k = e.target.dataset.accion;
-  if (k === 'inventario') await agregarEvento(a, 'en_inventario', 'Bodega de la fundación', 'Ingresó al inventario');
-  if (k === 'entregar') { const d = $('#dest-' + id).value; await agregarEvento(a, 'entregado', d, 'Entregado a los niños del programa'); }
-  if (k === 'interno') await agregarEvento(a, 'uso_interno', 'Funcionamiento de la fundación', 'Se quedó para el funcionamiento de la fundación');
-  save(todos); render();
+  const k = e.target.dataset.accion, n = a.recibo.items.length;
+  const hecho = await conCarga(`${n} transacción(es) en la red…`, async () => {
+    if (k === 'inventario') await agregarEvento(a, 'en_inventario', { texto: 'Bodega de la fundación' }, 'Ingresó al inventario');
+    if (k === 'entregar') await agregarEvento(a, 'entregado', DESTINOS[+$('#dest-' + id).value], 'Entregado a los niños del programa');
+    if (k === 'interno') await agregarEvento(a, 'uso_interno', { texto: 'Funcionamiento de la fundación' }, 'Se quedó para el funcionamiento de la fundación');
+    return true;
+  });
+  if (hecho) save(todos);
+  render();
 }
 async function cargarEjemplo() {
-  const todos = load();
-  const a = await crearAporte('Familia Ejemplo', [{ tipo: 'mercado', cantidad: 3, unidad: 'bolsas' }, { tipo: 'útiles', cantidad: 20, unidad: 'kits' }], 'Ejemplo de demostración');
-  await agregarEvento(a, 'en_inventario', 'Bodega de la fundación', 'Ingresó al inventario');
-  await agregarEvento(a, 'entregado', DESTINOS[0], 'Entregado a los niños del programa');
-  todos.push(a); save(todos); render();
+  const a = await conCarga('Ejemplo completo: unas 5 transacciones, puede tardar ~30 s…', async () => {
+    const a = await crearAporte('Familia Ejemplo', [{ tipo: 'mercado', cantidad: 3, unidad: 'bolsas' }, { tipo: 'útiles', cantidad: 20, unidad: 'kits' }], 'Ejemplo de demostración');
+    await agregarEvento(a, 'en_inventario', { texto: 'Bodega de la fundación' }, 'Ingresó al inventario');
+    await agregarEvento(a, 'entregado', DESTINOS[0], 'Entregado a los niños del programa');
+    return a;
+  });
+  if (a) { const todos = load(); todos.push(a); save(todos); }
+  render();
 }
 
 /* ---------- Vista 2: Donante ---------- */
@@ -234,21 +312,25 @@ async function vistaDonante(id, nuevo) {
   }
   const a = todos.find(x => x.recibo.id === id);
   if (!a) { $('#app').innerHTML = '<div class="box mal">No se encontró este aporte.</div>'; return; }
-  const res = await verificar(a), todoOk = res.every(r => r.ok), est = estadoActual(a);
+  $('#app').innerHTML = '<div class="box vacio">Consultando la red…</div>';
+  const { res, cadena } = await verificar(a);
+  const todoOk = res.every(r => r.ok) && cadena.ok, est = estadoActual(a);
   const ultimo = a.eventos[a.eventos.length - 1];
   let retro = '';
   if (est === 'uso_interno') retro = 'Tu aporte se quedó para el funcionamiento de la fundación.';
   else if (est === 'entregado') retro = `Tu aporte llegó a los niños: ${esc(ultimo.destino)}.`;
   else retro = 'Tu aporte está en la fundación y aún no tiene destino final.';
+  const motivo = !cadena.ok ? cadena.motivo : (res.some(r => !r.ok) ? 'Algún evento del historial fue alterado.' : '');
+  const txDeEv = ev => ev.tx || (ev.pasos[0] && ev.pasos[0].tx);
   $('#app').innerHTML = `
-  ${nuevo ? `<div class="box centro"><h3>Aporte registrado: entrega este QR al donante</h3>${qrSvg(a.eventos[0].hash)}
+  ${nuevo ? `<div class="box centro"><h3>Aporte registrado: entrega este QR al donante</h3>${qrSvg(a.reciboHash)}
      <div class="mono">QR simulado → ${esc(location.href.split('?')[0])}</div>
      <div class="nota">En el producto real será un QR de verdad que abre esta misma página.</div></div>` : ''}
   <div class="box">
     <h2>Tu aporte</h2>
     <div class="veredicto ${todoOk ? 'ok' : 'mal'}">${todoOk
-      ? '✔ Verificado: los datos coinciden con lo anclado en Stellar.'
-      : '✘ No verificado: los datos no coinciden con lo anclado en Stellar.'}</div>
+      ? '✔ Verificado: los datos coinciden con lo registrado en Stellar.'
+      : '✘ No verificado: ' + esc(motivo)}</div>
     <p><b>${resumenItems(a)}</b><br>Recibido el ${fmt(a.recibo.fecha)} por ${esc(a.recibo.fundacion.nombre)}</p>
     <p><span class="tag ${FINALES.includes(est) ? 'final' : ''}">${ESTADOS[est]}</span></p>
     <p><b>${retro}</b></p>
@@ -258,7 +340,8 @@ async function vistaDonante(id, nuevo) {
         <b>${ESTADOS[ev.tipo]}</b> · ${fmt(ev.fecha)}<br>
         ${ev.destino ? esc(ev.destino) + '<br>' : ''}
         <span class="${ok ? 'ok' : 'mal'}">${ok ? 'huella coincide' : 'huella NO coincide'}</span>
-        <div class="mono">hash ${ev.hash.slice(0, 20)}…<br>tx Stellar (simulada) ${ev.tx.slice(0, 20)}…</div>
+        <div class="mono">hash ${(ev.pasos.length ? ev.pasos[ev.pasos.length - 1].hash : ev.hash).slice(0, 20)}…<br>
+        ${txDeEv(ev) ? `<a class="tx" href="${txUrl(txDeEv(ev))}" target="_blank" rel="noopener">ver transacción en Stellar (testnet)</a>` : ''}</div>
       </div>`).join('')}</div>
     <div class="nota">No se muestran fotos ni nombres de los niños. Solo el destino general.</div>
   </div>

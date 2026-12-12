@@ -26,3 +26,20 @@ stellar contract invoke --id <CONTRACT_ID> --source fundacion --network testnet 
 ```
 
 La clave de la fundación nunca se versiona (ver `.gitignore`).
+
+## Despliegue actual en testnet
+
+| | |
+|---|---|
+| Red | Testnet (`Test SDF Network ; September 2015`) |
+| Contrato | `CDMDWW27NV5KBLV36NMJKIV4PBNNB7WNVTPEUJIWG7UXO43ZMBOPGKUY` ([ver en Stellar Lab](https://lab.stellar.org/r/testnet/contract/CDMDWW27NV5KBLV36NMJKIV4PBNNB7WNVTPEUJIWG7UXO43ZMBOPGKUY)) |
+| Cuenta de la fundación | `GDO6G5A46HW4HL4KJ3TJSI2XO2XJ3HEPRVJYF2XJUZDECZYGWZSSGSTP` (alias local `fundacion`) |
+| Hash del wasm | `1aba4239f5868b843d6ad4287bc8c335ba2a59d3616475db4839da801f05a506` |
+
+Es un despliegue de prueba: la clave de la cuenta vive solo en la máquina de quien desplegó (`~/.config/stellar/identity/`) y no está en el repo. El aporte con hash `0101…01` que hay en el contrato es de pruebas.
+
+Ejemplo de consulta:
+
+```powershell
+stellar contract invoke --id CDMDWW27NV5KBLV36NMJKIV4PBNNB7WNVTPEUJIWG7UXO43ZMBOPGKUY --source fundacion --network testnet -- ver_aporte --recibo_hash 0101010101010101010101010101010101010101010101010101010101010101
+```

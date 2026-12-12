@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "recibo.schema.json",
+  "title": "Recibo de donación en especie",
+  "description": "Borrador v0. Es el objeto que se canonicaliza y se hashea; el hash es lo único que se ancla en Stellar.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "id", "fecha", "fundacion", "items", "salt"],
+  "properties": {
+    "version": { "const": 0, "description": "Versión del esquema. Cambiarla cambia el hash." },
+    "id": { "type": "string", "format": "uuid" },
+    "fecha": { "type": "string", "format": "date-time", "description": "Momento de recepción, UTC." },
+    "fundacion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["nombre"],
+      "properties": {
+        "nombre": { "type": "string", "minLength": 1 },
+        "identificador": { "type": "string", "description": "NIT u otro identificador público." }
+      }
+    },
+    "donante": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Opcional. Puede ser un seudónimo; el salt evita adivinarlo desde el hash.",
+      "properties": {
+        "alias": { "type": "string" }
+      }
+    },
+    "items": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["tipo", "cantidad", "unidad"],
+        "properties": {
+          "tipo": { "enum": ["mercado", "kit_aseo", "juguete", "otro"] },
+          "descripcion": { "type": "string" },
+          "cantidad": { "type": "integer", "minimum": 1 },
+          "unidad": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "observaciones": { "type": "string" },
+    "salt": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$",
+      "description": "16 bytes aleatorios en hex, únicos por recibo."
+    }
+  }
+}

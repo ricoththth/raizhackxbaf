@@ -1,0 +1,52 @@
+name: contrato
+
+on:
+  push:
+    paths: ["stellar/**", ".github/workflows/contrato.yml"]
+  pull_request:
+    paths: ["stellar/**", ".github/workflows/contrato.yml"]
+  workflow_dispatch:
+
+jobs:
+  test-y-build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: stellar
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Instalar Rust estable y targets de wasm
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add wasm32v1-none wasm32-unknown-unknown
+
+      - name: Cache de Cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            stellar/target
+          key: cargo-${{ hashFiles('stellar/Cargo.toml', 'stellar/**/Cargo.toml') }}
+
+      - name: Instalar Stellar CLI
+        run: |
+          curl -fsSL -o stellar.tar.gz https://github.com/stellar/stellar-cli/releases/download/v30.0.1/stellar-cli-30.0.1-x86_64-unknown-linux-gnu.tar.gz
+          tar -xzf stellar.tar.gz stellar
+          sudo mv stellar /usr/local/bin/stellar
+          stellar --version
+
+      - name: Tests
+        run: cargo test
+
+      - name: Build del contrato (wasm)
+        run: stellar contract build
+
+      - name: Subir wasm
+        uses: actions/upload-artifact@v4
+        with:
+          name: recibos-en-especie-wasm
+          path: stellar/target/wasm32v1-none/release/*.wasm
+          if-no-files-found: warn

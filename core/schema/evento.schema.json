@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "evento.schema.json",
+  "title": "Evento de un aporte en especie",
+  "description": "Borrador v0. Un paso de un ítem. Su hash encadena el del paso anterior (el primero encadena el hash del recibo) y es lo que se envía al contrato.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["tipo", "fecha", "destino", "item", "cantidad", "prev"],
+  "properties": {
+    "tipo": {
+      "enum": ["en_inventario", "entregado", "uso_interno"],
+      "description": "El estado 'recibido' no es un evento: lo crea registrar_aporte."
+    },
+    "fecha": { "type": "string", "format": "date-time" },
+    "destino": {
+      "type": "string",
+      "pattern": "^[a-z0-9_]{1,32}$",
+      "description": "Símbolo genérico del programa (p. ej. refuerzo, emocional, exploracion). 'ninguno' si no aplica. Nunca datos de personas."
+    },
+    "item": { "type": "integer", "minimum": 0, "description": "Posición del ítem en el recibo." },
+    "cantidad": { "type": "integer", "minimum": 1 },
+    "prev": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "Hash del paso anterior, o hash del recibo si es el primero." }
+  }
+}

@@ -2,36 +2,51 @@
 
 ¿Cómo se verifica lo que llega en especie?
 
-Un registro de lo que la fundación recibe (mercados, kits de aseo, juguetes) que ancla la huella de cada recibo en **Stellar** y genera un **código QR** para que el donante lo verifique.
+Un registro de lo que la fundación recibe (mercados, kits de aseo, juguetes, útiles, alimentos) que **ancla en Stellar la huella de cada recibo y de cada cambio de estado**, y genera un **código QR** para que el donante vea dónde está su aporte y compruebe que nadie alteró el registro.
 
-> Estado: fase 0. Estructura inicial; los flujos de producto aún se están definiendo.
+> Estado: prototipo. El contrato corre en **testnet**; los flujos de producto aún se están definiendo.
 
-## Cómo funciona (versión corta)
+## Objetivo
 
-1. La fundación registra un recibo de donación en especie (ítems, cantidades, fecha).
-2. El sistema serializa el recibo de forma canónica y calcula su huella **SHA-256** (con un `salt` por recibo).
-3. La huella se ancla en Stellar. En la cadena **solo va el hash**, nunca datos personales.
-4. Se genera un QR que apunta a la página pública de verificación del recibo.
-5. El donante escanea el QR: la página recalcula el hash y lo compara con el anclado en Stellar.
+Generar confianza en los donantes con transparencia sobre la ejecución y el destino de sus aportes. Al escanear el QR, el donante ve:
+
+1. **Dónde está su aporte**: recibido, en inventario, entregado a los niños o usado para el funcionamiento de la fundación.
+2. **Retroalimentación**: si lo donado llegó a los niños (y a qué programa) o se quedó para el funcionamiento de la fundación.
+3. **Verificación**: si los datos coinciden con lo registrado en Stellar.
+
+## Cómo funciona
+
+1. La fundación registra el recibo (ítems y cantidades). El sistema calcula su hash **SHA-256** canónico, con un `salt` por recibo.
+2. Un **único contrato Soroban** (`RecibosEnEspecie`) guarda ese hash y la contabilidad por ítem: `recibida`, `en_inventario`, `entregada`, `uso_interno`.
+3. Cada cambio de estado es un evento que **encadena el hash del anterior**. El contrato lo rechaza si la cadena no cuadra o si se intenta entregar más de lo que hay en inventario.
+4. La página del QR recalcula la cadena y la compara con lo que dice el contrato. Si algo cambió, falla.
+
+En la cadena solo van hashes, cantidades y un destino genérico. Nunca nombres, fotos ni datos de los niños.
 
 ## Estructura
 
 ```
-core/     modelo de recibo, canonicalización JSON y hash
-stellar/  anclaje y lectura de transacciones (testnet primero)
-api/      endpoints para registrar y verificar recibos
-web/      registro de recibos y página pública de verificación
+core/     esquemas del recibo y del evento (canonicalización y hash por implementar)
+stellar/  contrato Soroban RecibosEnEspecie (+ tests y despliegue en testnet)
+api/      pendiente: endpoints para registrar y verificar
+web/      prototipo de baja fidelidad conectado a testnet
 docs/     decisiones (ADRs) y preguntas abiertas
 ```
+
+## Probarlo
+
+El prototipo corre con un servidor local que firma en testnet. Instrucciones en [web/prototipo/README.md](web/prototipo/README.md). El contrato y su despliegue están en [stellar/README.md](stellar/README.md). El CI (GitHub Actions) compila el contrato y corre sus tests en cada cambio.
 
 ## Principios
 
 - **Núcleo estable, flujos desechables:** `core` y `stellar` casi no cambian; `web` y `api` se adaptan al flujo que defina el equipo.
-- **Privacidad por diseño:** nada identificable en la cadena. Ver [docs/adr/0001-anclaje-en-stellar.md](docs/adr/0001-anclaje-en-stellar.md).
+- **Privacidad por diseño:** nada identificable en la cadena.
 - **Testnet primero:** no se toca mainnet hasta cerrar las preguntas abiertas.
+- **El contrato manda:** el backend confirma un estado solo cuando lo lee en la red.
 
 ## Documentos
 
+- [ADR 0001: qué se ancla y qué no](docs/adr/0001-anclaje-en-stellar.md)
+- [ADR 0002: un solo contrato con contabilidad por aporte](docs/adr/0002-contrato-soroban.md)
 - [Preguntas abiertas](docs/preguntas-abiertas.md)
-- [ADR 0001: anclaje en Stellar](docs/adr/0001-anclaje-en-stellar.md)
-- [Esquema del recibo](core/schema/recibo.schema.json)
+- Esquemas: [recibo](core/schema/recibo.schema.json) y [evento](core/schema/evento.schema.json)

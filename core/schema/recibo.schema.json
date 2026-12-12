@@ -35,7 +35,7 @@
         "additionalProperties": false,
         "required": ["tipo", "cantidad", "unidad"],
         "properties": {
-          "tipo": { "enum": ["mercado", "kit_aseo", "juguete", "otro"] },
+          "tipo": { "enum": ["mercado", "kit_aseo", "juguete", "utiles", "alimentos", "libros", "otro"] },
           "descripcion": { "type": "string" },
           "cantidad": { "type": "integer", "minimum": 1 },
           "unidad": { "type": "string", "minLength": 1 }

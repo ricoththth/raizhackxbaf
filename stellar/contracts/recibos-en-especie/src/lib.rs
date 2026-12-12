@@ -1,7 +1,7 @@
 #![no_std]
 //! Contrato único para todos los aportes en especie. Ver docs/adr/0002-contrato-soroban.md.
 //!
-//! ESTADO: borrador sin compilar ni probar (no había toolchain de Rust al escribirlo).
+//! ESTADO: borrador. Compila y pasa los tests en CI; sin desplegar aún en testnet.
 
 use soroban_sdk::{
     contract, contracterror, contractimpl, contracttype, symbol_short, Address, BytesN, Env,

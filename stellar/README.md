@@ -2,7 +2,7 @@
 
 Contrato Soroban `RecibosEnEspecie`. Diseño en [docs/adr/0002-contrato-soroban.md](../docs/adr/0002-contrato-soroban.md).
 
-> **Borrador sin compilar ni probar.** Se escribió sin toolchain de Rust disponible. El primer paso al retomarlo es compilar y correr los tests; es probable que haga falta ajustar detalles de la versión del SDK.
+> **Borrador.** Compila y pasa sus tests en CI (GitHub Actions, `soroban-sdk` 30). Aún no se ha desplegado en testnet. En Windows local, el control de aplicaciones puede bloquear los build scripts de Cargo; por eso la verificación corre en CI.
 
 ## Requisitos
 

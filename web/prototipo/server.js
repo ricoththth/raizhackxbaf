@@ -52,6 +52,16 @@ function leerCuerpo(req) {
 }
 const responder = (res, code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify(obj)); };
 
+const CORE_DIR = path.join(__dirname, '..', '..', 'core');
+// Sirve un archivo estático sin caché, para que el prototipo siempre use el código más reciente.
+function servir(res, ruta, tipo) {
+  fs.readFile(ruta, (err, datos) => {
+    if (err) return responder(res, 404, { error: 'no encontrado' });
+    res.writeHead(200, { 'Content-Type': tipo, 'Cache-Control': 'no-store' });
+    res.end(datos);
+  });
+}
+
 const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://localhost');
@@ -101,10 +111,12 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/index.html')) {
-      return fs.readFile(path.join(__dirname, 'index.html'), (e, d) => {
-        if (e) return responder(res, 500, { error: 'no se pudo leer index.html' });
-        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); res.end(d);
-      });
+      return servir(res, path.join(__dirname, 'index.html'), 'text/html; charset=utf-8');
+    }
+    // Módulos de core (canonicalización, hash, cadena, validación): el navegador los importa tal cual.
+    const modulo = /^\/core\/([a-z0-9_-]+\.js)$/.exec(url.pathname);
+    if (req.method === 'GET' && modulo) {
+      return servir(res, path.join(CORE_DIR, modulo[1]), 'text/javascript; charset=utf-8');
     }
     responder(res, 404, { error: 'no encontrado' });
   } catch (e) {

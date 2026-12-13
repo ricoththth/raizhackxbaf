@@ -16,7 +16,8 @@ const SOURCE = process.env.STELLAR_SOURCE || 'fundacion';
 const STELLAR = process.env.STELLAR_BIN || 'stellar';
 
 const HEX64 = /^[0-9a-f]{64}$/;
-const SIMBOLO = /^[a-z0-9_]{1,32}$/;
+// Categorías genéricas de destino (ADR 0003). Nunca nombres de personas.
+const DESTINOS_OK = ['alimentacion', 'psicomotriz', 'autocuidado', 'un_nino', 'los_ninos', 'una_familia'];
 const entero = (v, min, max) => Number.isInteger(v) && v >= min && v <= max;
 const FUNCIONES = ['mover_a_inventario', 'registrar_entrega', 'registrar_uso_interno'];
 
@@ -74,13 +75,15 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === 'POST' && url.pathname === '/api/evento') {
       const b = await leerCuerpo(req);
-      const entrega = b.fn === 'registrar_entrega';
+      // Entrega y uso interno llevan categoría de destino y número de beneficiarios (nunca nombres).
+      const conDestino = b.fn === 'registrar_entrega' || b.fn === 'registrar_uso_interno';
       if (!FUNCIONES.includes(b.fn) || !HEX64.test(b.recibo_hash) || !HEX64.test(b.hash_previo) || !HEX64.test(b.evento_hash)
-        || !entero(b.item, 0, 49) || !entero(b.cantidad, 1, 1000000) || (entrega && !SIMBOLO.test(b.destino || ''))) {
+        || !entero(b.item, 0, 49) || !entero(b.cantidad, 1, 1000000)
+        || (conDestino && (!DESTINOS_OK.includes(b.destino) || !entero(b.beneficiarios, 0, 1000000)))) {
         return responder(res, 400, { error: 'datos inválidos' });
       }
       const params = { recibo_hash: b.recibo_hash, hash_previo: b.hash_previo, item: b.item, cantidad: b.cantidad };
-      if (entrega) params.destino = b.destino;
+      if (conDestino) { params.destino = b.destino; params.beneficiarios = b.beneficiarios; }
       params.evento_hash = b.evento_hash;
       const out = await invocar(b.fn, params, true);
       return responder(res, 200, { tx: txDe(out) });

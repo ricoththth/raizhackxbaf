@@ -50,6 +50,7 @@
   <b>Prototipo (baja fidelidad) · Stellar testnet</b>
   <a href="#/" id="nav-f">1. Fundación</a>
   <a href="#/donante" id="nav-d">2. Donante (tras escanear QR)</a>
+  <a href="#/inventario" id="nav-i">3. Inventario (administración)</a>
 </header>
 <main id="app"></main>
 <div id="carga"><div>Firmando en Stellar testnet…<br><span id="carga-msg" style="font-weight:400"></span></div></div>
@@ -88,25 +89,36 @@ async function conCarga(msg, fn) {
 const txUrl = tx => `https://stellar.expert/explorer/testnet/tx/${tx}`;
 
 /* Base de datos del prototipo: localStorage (los recibos completos viven fuera de la cadena) */
-const load = () => JSON.parse(localStorage.getItem('aportes_v2') || '[]');
-const save = a => localStorage.setItem('aportes_v2', JSON.stringify(a));
+const load = () => JSON.parse(localStorage.getItem('aportes_v3') || '[]');
+const save = a => localStorage.setItem('aportes_v3', JSON.stringify(a));
 
 /* ---------- Modelo: aporte con eventos encadenados, anclados en el contrato ---------- */
-const DESTINOS = [
-  { texto: 'Refuerzo escolar y lectura', sim: 'refuerzo' },
-  { texto: 'Acompañamiento emocional', sim: 'emocional' },
-  { texto: 'Exploración y curiosidad', sim: 'exploracion' }
-];
+// Destinos: solo categorías genéricas y un número de beneficiarios. Nunca nombres (ADR 0003).
+const ninos = n => n === 1 ? '1 niño' : `${n} niños`;
+const DEST = {
+  alimentacion: { grupo: 'interno', texto: 'Alimentación diaria de los niños',
+    msg: n => `Tu aporte contribuyó hoy a la alimentación de ${ninos(n)} de la fundación. Gracias por regar con amor este árbol.` },
+  psicomotriz: { grupo: 'interno', texto: 'Desarrollo psicomotriz',
+    msg: n => `Tu aporte apoyó hoy el desarrollo psicomotriz de ${ninos(n)} de la fundación. Gracias por regar con amor esta linda semilla.` },
+  autocuidado: { grupo: 'interno', texto: 'Autocuidado',
+    msg: n => `Tu aporte contribuyó hoy al autocuidado de ${ninos(n)} de la fundación. Gracias por regar con amor esta linda semilla.` },
+  un_nino: { grupo: 'directo', texto: 'Un niño',
+    msg: (n, it) => `Hoy un niño recibió ${it}, que contribuirá a su desarrollo. Gracias por regar con amor esta linda semilla.` },
+  los_ninos: { grupo: 'directo', texto: 'Varios niños',
+    msg: (n, it) => `Hoy ${n} niños recibieron ${it}, que contribuirán a su desarrollo. Gracias por regar con amor esta linda semilla.` },
+  una_familia: { grupo: 'directo', texto: 'Una familia',
+    msg: (n, it) => `Hoy una familia recibió ${it}. Gracias por regar con amor esta linda semilla.` }
+};
 const ESTADOS = {
   recibido: 'Recibido', en_inventario: 'En inventario',
-  entregado: 'Entregado a los niños', uso_interno: 'Uso interno de la fundación'
+  entregado: 'Entregado directamente a beneficiarios', uso_interno: 'Se quedó en la fundación para su funcionamiento'
 };
 const FINALES = ['entregado', 'uso_interno'];
 const FN = { en_inventario: 'mover_a_inventario', entregado: 'registrar_entrega', uso_interno: 'registrar_uso_interno' };
 
 const hashRecibo = recibo => sha256(canon(recibo));
 // Cada paso (un ítem de un evento) encadena el hash del paso anterior. El primero encadena el hash del recibo.
-const hashPaso = (prev, p) => sha256(canon({ prev, tipo: p.tipo, fecha: p.fecha, destino: p.destino, item: p.item, cantidad: p.cantidad }));
+const hashPaso = (prev, p) => sha256(canon({ prev, tipo: p.tipo, fecha: p.fecha, destino: p.destino, beneficiarios: p.beneficiarios, item: p.item, cantidad: p.cantidad }));
 const ultimoHash = a => {
   for (let i = a.eventos.length - 1; i >= 0; i--) {
     const ps = a.eventos[i].pasos; if (ps.length) return ps[ps.length - 1].hash;
@@ -114,7 +126,7 @@ const ultimoHash = a => {
   return a.reciboHash;
 };
 
-async function crearAporte(alias, items, obs) {
+async function crearAporte(alias, items, obs, contacto) {
   const recibo = {
     version: 0, id: crypto.randomUUID(), fecha: new Date().toISOString(),
     fundacion: { nombre: 'Fundación Semillas de Amor La Calera' },
@@ -125,25 +137,42 @@ async function crearAporte(alias, items, obs) {
   const r = await api('/api/aporte', { recibo_hash: rh, cantidades: items.map(i => i.cantidad) });
   return {
     recibo: limpio, reciboHash: rh,
+    contacto: contacto || '', // dato personal del donante: fuera del recibo anclado y fuera de la cadena
     eventos: [{ tipo: 'recibido', fecha: limpio.fecha, destino: '', nota: 'Aporte recibido y registrado', hash: rh, tx: r.tx, pasos: [] }]
   };
 }
 // Aplica el cambio de estado a TODOS los ítems del aporte (un paso en cadena por ítem).
-async function agregarEvento(aporte, tipo, destino, nota) {
-  const sim = tipo === 'entregado' ? destino.sim : 'ninguno';
+// destino: clave de DEST, o 'ninguno' al pasar a inventario. beneficiarios: solo un número.
+async function agregarEvento(aporte, tipo, destino, beneficiarios, nota) {
   const fecha = new Date().toISOString();
   let prev = ultimoHash(aporte);
   const pasos = [];
   for (let i = 0; i < aporte.recibo.items.length; i++) {
-    const paso = { tipo, fecha, destino: sim, item: i, cantidad: aporte.recibo.items[i].cantidad };
+    const paso = { tipo, fecha, destino, beneficiarios, item: i, cantidad: aporte.recibo.items[i].cantidad };
     paso.prev = prev;
     paso.hash = await hashPaso(prev, paso);
     const cuerpo = { fn: FN[tipo], recibo_hash: aporte.reciboHash, hash_previo: prev, item: i, cantidad: paso.cantidad, evento_hash: paso.hash };
-    if (tipo === 'entregado') cuerpo.destino = sim;
+    if (tipo !== 'en_inventario') { cuerpo.destino = destino; cuerpo.beneficiarios = beneficiarios; }
     paso.tx = (await api('/api/evento', cuerpo)).tx;
     pasos.push(paso); prev = paso.hash;
   }
-  aporte.eventos.push({ tipo, fecha, destino: destino ? destino.texto || '' : '', nota, pasos });
+  aporte.eventos.push({ tipo, fecha, destino, beneficiarios, nota, pasos });
+}
+
+/* Mensajes simbólicos para el donante (texto plano; escapar al pintar) */
+const resumenPlano = a => a.recibo.items.map(i => `${i.cantidad} ${i.unidad} de ${i.tipo}`).join(', ');
+function mensajeDestino(a) {
+  const ev = a.eventos[a.eventos.length - 1];
+  if (ev.tipo === 'uso_interno' || ev.tipo === 'entregado') return DEST[ev.destino].msg(ev.beneficiarios, resumenPlano(a));
+  if (ev.tipo === 'en_inventario') return 'Tu aporte ya está en la fundación y pronto sabrás a quién beneficia.';
+  return 'Gracias por regar con amor esta semilla. Tu aporte ya está registrado y pronto sabrás qué se hizo con él.';
+}
+function destinoTexto(ev) {
+  if (DEST[ev.destino]) return DEST[ev.destino].texto + (ev.beneficiarios > 0 ? ` · ${ev.beneficiarios} ${ev.beneficiarios === 1 ? 'beneficiario' : 'beneficiarios'}` : '');
+  return ev.tipo === 'en_inventario' ? 'En la bodega de la fundación' : '';
+}
+function notificar(a) { // simulada: en el producto sería un correo o WhatsApp
+  if (a.contacto) alert(`Notificación (simulada) a ${a.contacto}:\n\n${mensajeDestino(a)}`);
 }
 
 // Recalcula toda la cadena y la compara con lo que dice el contrato en la red.
@@ -216,6 +245,8 @@ function vistaFundacion() {
     <form id="form">
       <label>Donante (opcional, puede ser un alias)</label>
       <input name="alias" placeholder="Ej: Familia Pérez / Empresa X">
+      <label>Contacto para avisarle el destino (opcional: correo o WhatsApp)</label>
+      <input name="contacto" placeholder="No se guarda en la cadena ni en el recibo">
       <label>Ítems recibidos</label>
       <div id="items"></div>
       <button type="button" class="small" id="add">+ ítem</button>
@@ -235,7 +266,7 @@ function vistaFundacion() {
   $('#add').onclick = agregarFila;
   $('#form').onsubmit = registrar;
   $('#demo').onclick = cargarEjemplo;
-  $('#reset').onclick = () => { if (confirm('¿Borrar la lista local del prototipo? (la cadena no se toca)')) { localStorage.removeItem('aportes_v2'); render(); } };
+  $('#reset').onclick = () => { if (confirm('¿Borrar la lista local del prototipo? (la cadena no se toca)')) { localStorage.removeItem('aportes_v3'); render(); } };
   document.querySelectorAll('[data-accion]').forEach(b => b.onclick = accion);
 }
 function agregarFila() {
@@ -252,10 +283,16 @@ function tarjeta(a) {
   const est = estadoActual(a), final = FINALES.includes(est);
   let acciones = '';
   if (est === 'recibido') acciones = `<button class="small" data-accion="inventario" data-id="${a.recibo.id}">Pasar a inventario</button>`;
-  if (est === 'en_inventario') acciones = `
-    <select id="dest-${a.recibo.id}">${DESTINOS.map((d, i) => `<option value="${i}">${d.texto}</option>`).join('')}</select>
-    <button class="small" data-accion="entregar" data-id="${a.recibo.id}">Entregar al programa</button>
-    <button class="small" data-accion="interno" data-id="${a.recibo.id}">Marcar uso interno</button>`;
+  if (est === 'en_inventario') {
+    const op = g => Object.entries(DEST).filter(([, d]) => d.grupo === g).map(([k, d]) => `<option value="${k}">${d.texto}</option>`).join('');
+    acciones = `
+    <select id="dest-${a.recibo.id}" aria-label="destino">
+      <optgroup label="Se queda en la fundación">${op('interno')}</optgroup>
+      <optgroup label="Va directo a beneficiarios">${op('directo')}</optgroup>
+    </select>
+    <input id="ben-${a.recibo.id}" type="number" min="1" value="1" style="width:70px" aria-label="beneficiarios" title="¿A cuántos niños o personas beneficia?">
+    <button class="small" data-accion="destino" data-id="${a.recibo.id}">Registrar destino</button>`;
+  }
   return `<div class="aporte">
     <div><b>${resumenItems(a)}</b> · ${fmt(a.recibo.fecha)} · <span class="tag ${final ? 'final' : ''}">${ESTADOS[est]}</span></div>
     <div class="mono">ID ${a.recibo.id.slice(0, 8)} · hash ${a.reciboHash.slice(0, 16)}…</div>
@@ -272,8 +309,8 @@ async function registrar(e) {
     unidad: r.querySelector('[name=unidad]').value || 'unidades'
   }));
   if (!items.length) return alert('Agrega al menos un ítem');
-  const alias = f.alias.value.trim(), obs = f.obs.value.trim();
-  const aporte = await conCarga('Registrando el aporte (1 transacción)…', () => crearAporte(alias, items, obs));
+  const alias = f.alias.value.trim(), obs = f.obs.value.trim(), contacto = f.contacto.value.trim();
+  const aporte = await conCarga('Registrando el aporte (1 transacción)…', () => crearAporte(alias, items, obs, contacto));
   if (!aporte) return;
   const todos = load(); todos.push(aporte); save(todos);
   location.hash = '#/donante/' + aporte.recibo.id + '?nuevo';
@@ -282,19 +319,22 @@ async function accion(e) {
   const id = e.target.dataset.id, todos = load(), a = todos.find(x => x.recibo.id === id);
   const k = e.target.dataset.accion, n = a.recibo.items.length;
   const hecho = await conCarga(`${n} transacción(es) en la red…`, async () => {
-    if (k === 'inventario') await agregarEvento(a, 'en_inventario', { texto: 'Bodega de la fundación' }, 'Ingresó al inventario');
-    if (k === 'entregar') await agregarEvento(a, 'entregado', DESTINOS[+$('#dest-' + id).value], 'Entregado a los niños del programa');
-    if (k === 'interno') await agregarEvento(a, 'uso_interno', { texto: 'Funcionamiento de la fundación' }, 'Se quedó para el funcionamiento de la fundación');
+    if (k === 'inventario') await agregarEvento(a, 'en_inventario', 'ninguno', 0, 'Ingresó al inventario');
+    if (k === 'destino') {
+      const dest = $('#dest-' + id).value;
+      const ben = dest === 'un_nino' ? 1 : Math.max(1, parseInt($('#ben-' + id).value) || 1);
+      await agregarEvento(a, DEST[dest].grupo === 'interno' ? 'uso_interno' : 'entregado', dest, ben, DEST[dest].texto);
+    }
     return true;
   });
-  if (hecho) save(todos);
+  if (hecho) { save(todos); if (k === 'destino') notificar(a); }
   render();
 }
 async function cargarEjemplo() {
   const a = await conCarga('Ejemplo completo: unas 5 transacciones, puede tardar ~30 s…', async () => {
     const a = await crearAporte('Familia Ejemplo', [{ tipo: 'mercado', cantidad: 3, unidad: 'bolsas' }, { tipo: 'útiles', cantidad: 20, unidad: 'kits' }], 'Ejemplo de demostración');
-    await agregarEvento(a, 'en_inventario', { texto: 'Bodega de la fundación' }, 'Ingresó al inventario');
-    await agregarEvento(a, 'entregado', DESTINOS[0], 'Entregado a los niños del programa');
+    await agregarEvento(a, 'en_inventario', 'ninguno', 0, 'Ingresó al inventario');
+    await agregarEvento(a, 'uso_interno', 'alimentacion', 60, DEST.alimentacion.texto);
     return a;
   });
   if (a) { const todos = load(); todos.push(a); save(todos); }
@@ -316,14 +356,12 @@ async function vistaDonante(id, nuevo) {
   const { res, cadena } = await verificar(a);
   const todoOk = res.every(r => r.ok) && cadena.ok, est = estadoActual(a);
   const ultimo = a.eventos[a.eventos.length - 1];
-  let retro = '';
-  if (est === 'uso_interno') retro = 'Tu aporte se quedó para el funcionamiento de la fundación.';
-  else if (est === 'entregado') retro = `Tu aporte llegó a los niños: ${esc(ultimo.destino)}.`;
-  else retro = 'Tu aporte está en la fundación y aún no tiene destino final.';
+  const retro = esc(mensajeDestino(a));
   const motivo = !cadena.ok ? cadena.motivo : (res.some(r => !r.ok) ? 'Algún evento del historial fue alterado.' : '');
   const txDeEv = ev => ev.tx || (ev.pasos[0] && ev.pasos[0].tx);
   $('#app').innerHTML = `
-  ${nuevo ? `<div class="box centro"><h3>Aporte registrado: entrega este QR al donante</h3>${qrSvg(a.reciboHash)}
+  ${nuevo ? `<div class="box centro"><h3>Aporte registrado: entrega este QR al donante</h3>
+     <p><b>Gracias por regar con amor esta semilla. Con este QR sabrás qué se hizo con tu aporte.</b></p>${qrSvg(a.reciboHash)}
      <div class="mono">QR simulado → ${esc(location.href.split('?')[0])}</div>
      <div class="nota">En el producto real será un QR de verdad que abre esta misma página.</div></div>` : ''}
   <div class="box">
@@ -338,7 +376,7 @@ async function vistaDonante(id, nuevo) {
     <div class="linea">${res.map(({ ev, ok }) => `
       <div class="evento ${ok ? '' : 'mal'}">
         <b>${ESTADOS[ev.tipo]}</b> · ${fmt(ev.fecha)}<br>
-        ${ev.destino ? esc(ev.destino) + '<br>' : ''}
+        ${destinoTexto(ev) ? esc(destinoTexto(ev)) + '<br>' : ''}
         <span class="${ok ? 'ok' : 'mal'}">${ok ? 'huella coincide' : 'huella NO coincide'}</span>
         <div class="mono">hash ${(ev.pasos.length ? ev.pasos[ev.pasos.length - 1].hash : ev.hash).slice(0, 20)}…<br>
         ${txDeEv(ev) ? `<a class="tx" href="${txUrl(txDeEv(ev))}" target="_blank" rel="noopener">ver transacción en Stellar (testnet)</a>` : ''}</div>
@@ -360,13 +398,68 @@ function mutar(id, delta) {
   save(todos); render();
 }
 
+/* ---------- Vista 3: Inventario (administración) ---------- */
+const TIPOS = ['mercado', 'kit de aseo', 'juguete', 'útiles', 'alimentos', 'libros', 'otro'];
+const umbrales = () => JSON.parse(localStorage.getItem('umbrales') || '{}');
+function calcularInventario() {
+  const t = {};
+  for (const a of load()) {
+    const s = a.recibo.items.map(() => ({ inv: 0, ent: 0, int: 0 }));
+    for (const ev of a.eventos) for (const p of ev.pasos) {
+      const x = s[p.item]; if (!x) continue;
+      if (p.tipo === 'en_inventario') x.inv += p.cantidad;
+      if (p.tipo === 'entregado') x.ent += p.cantidad;
+      if (p.tipo === 'uso_interno') x.int += p.cantidad;
+    }
+    a.recibo.items.forEach((it, i) => {
+      const r = t[it.tipo] = t[it.tipo] || { recibido: 0, porIngresar: 0, disponible: 0, entregado: 0, interno: 0 };
+      r.recibido += it.cantidad; r.porIngresar += it.cantidad - s[i].inv;
+      r.disponible += s[i].inv - s[i].ent - s[i].int; r.entregado += s[i].ent; r.interno += s[i].int;
+    });
+  }
+  return t;
+}
+function vistaInventario() {
+  const inv = calcularInventario(), um = umbrales();
+  const tipos = [...new Set([...TIPOS, ...Object.keys(inv)])];
+  const filas = tipos.map(tp => {
+    const r = inv[tp] || { recibido: 0, porIngresar: 0, disponible: 0, entregado: 0, interno: 0 };
+    const u = um[tp] ?? 5, falta = r.disponible <= u;
+    return { tp, r, u, falta };
+  });
+  const faltan = filas.filter(f => f.falta).map(f => f.tp);
+  $('#app').innerHTML = `
+  <div class="box">
+    <h2>Inventario</h2>
+    <div class="nota">Vista para la administración. En el producto real se calcula leyendo el contrato, no de datos locales. Suma cantidades por tipo sin distinguir la unidad (bolsas, kits…): por definir.</div>
+    <table style="width:100%;border-collapse:collapse;font-size:14px">
+      <tr style="text-align:left;border-bottom:2px solid #666"><th>Tipo</th><th>Recibido</th><th>Por ingresar</th><th>Disponible</th><th>Entregado</th><th>Uso interno</th><th>Alerta si ≤</th><th></th></tr>
+      ${filas.map(({ tp, r, u, falta }) => `<tr style="border-bottom:1px dashed #aaa">
+        <td>${esc(tp)}</td><td>${r.recibido}</td><td>${r.porIngresar}</td><td><b>${r.disponible}</b></td><td>${r.entregado}</td><td>${r.interno}</td>
+        <td><input data-umbral="${esc(tp)}" type="number" min="0" value="${u}" style="width:60px"></td>
+        <td>${falta ? '<span class="tag final">se necesita</span>' : '<span class="tag">ok</span>'}</td></tr>`).join('')}
+    </table>
+  </div>
+  <div class="box">
+    <h3>Lo que hace falta</h3>
+    ${faltan.length ? `<p>Se podrían priorizar y pedir a los donantes: <b>${faltan.map(esc).join(', ')}</b>.</p>` : '<p class="vacio">Por ahora no falta nada.</p>'}
+    <div class="nota">Idea a futuro: mostrar esta lista a los donantes para orientar qué donar.</div>
+  </div>`;
+  document.querySelectorAll('[data-umbral]').forEach(i => i.onchange = () => {
+    const u = umbrales(); u[i.dataset.umbral] = Math.max(0, parseInt(i.value) || 0);
+    localStorage.setItem('umbrales', JSON.stringify(u)); render();
+  });
+}
+
 /* ---------- Router ---------- */
 function render() {
   const [ruta, query] = location.hash.slice(1).split('?');
   const partes = (ruta || '/').split('/').filter(Boolean);
-  const esD = partes[0] === 'donante';
-  $('#nav-f').classList.toggle('on', !esD); $('#nav-d').classList.toggle('on', esD);
-  if (esD) vistaDonante(partes[1], query === 'nuevo'); else vistaFundacion();
+  const vista = partes[0] === 'donante' ? 'd' : partes[0] === 'inventario' ? 'i' : 'f';
+  ['f', 'd', 'i'].forEach(k => $('#nav-' + k).classList.toggle('on', k === vista));
+  if (vista === 'd') vistaDonante(partes[1], query === 'nuevo');
+  else if (vista === 'i') vistaInventario();
+  else vistaFundacion();
 }
 addEventListener('hashchange', render);
 render();

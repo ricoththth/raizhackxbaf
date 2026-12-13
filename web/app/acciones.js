@@ -109,7 +109,8 @@ const ACCIONES = {
   'asignar': () => asignar(),
   'imprimir': () => window.print(),
   'copiar-enlace': b => copiarEnlace(b),
-  'cerrar-aviso': b => b.closest('.aviso').remove()
+  'cerrar-aviso': b => b.closest('.aviso').remove(),
+  'reconsultar': () => repintar() // la pantalla Red Stellar vuelve a preguntar al servidor al dibujarse
 };
 
 document.addEventListener('click', e => {

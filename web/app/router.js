@@ -1,6 +1,7 @@
 // Tabla de rutas: cada ruta pertenece a un rol y devuelve el HTML de su pantalla (texto o promesa).
 import { panelDia, nuevaDonacion, registrando, comprobante } from './pantallas/recepcion.js';
 import { inventario, asignarPaso, impacto } from './pantallas/admin.js';
+import { redStellar } from './pantallas/red.js';
 import { seleccionarAporte, miAporte, comoSeSabe, queHaceFalta } from './pantallas/donante.js';
 
 export const ROLES = {
@@ -11,7 +12,7 @@ export const ROLES = {
 
 export const MENU = {
   recepcion: [['#/recepcion', 'Panel del día'], ['#/recepcion/nueva/1', 'Nueva donación']],
-  admin: [['#/admin/inventario', 'Inventario'], ['#/admin/asignar/1', 'Asignar destino'], ['#/admin/impacto', 'Impacto']],
+  admin: [['#/admin/inventario', 'Inventario'], ['#/admin/asignar/1', 'Asignar destino'], ['#/admin/impacto', 'Impacto'], ['#/admin/red', 'Red Stellar']],
   donante: [['#/donante', 'Mis aportes'], ['#/donante/necesidades', 'Lo que hace falta hoy']]
 };
 
@@ -24,6 +25,7 @@ const RUTAS = [
   [/^\/admin\/inventario$/, 'admin', () => inventario()],
   [/^\/admin\/asignar\/([123])$/, 'admin', m => asignarPaso(Number(m[1]))],
   [/^\/admin\/impacto$/, 'admin', () => impacto()],
+  [/^\/admin\/red$/, 'admin', () => redStellar()],
   [/^\/donante$/, 'donante', () => seleccionarAporte()],
   [/^\/donante\/necesidades$/, 'donante', () => queHaceFalta()],
   [new RegExp(`^/donante/${ID}/verificar$`), 'donante', m => comoSeSabe(m[1])],

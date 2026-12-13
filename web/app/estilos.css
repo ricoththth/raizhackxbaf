@@ -87,3 +87,8 @@ td { border-bottom: 1px dashed #aaa; padding: 5px 4px; }
 .aviso.ok { border-color: #1b6e2d; background: #eaf6ec; }
 .aviso .cerrar { position: absolute; top: 6px; right: 6px; }
 :focus-visible { outline: 3px solid #1f5fbf; outline-offset: 2px; }
+
+/* Ayuda a mano (Nielsen 10) y tablas de datos */
+.ayuda { border: 2px dashed #888; border-radius: 6px; padding: 8px 12px; margin-bottom: 14px; background: #fff; }
+.ayuda summary { cursor: pointer; font-weight: 600; }
+table th[scope=row] { width: 38%; font-weight: 500; color: #555; border-bottom: 1px dashed #aaa; }

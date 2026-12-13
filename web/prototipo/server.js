@@ -43,6 +43,42 @@ function invocar(fn, params, enviar) {
 }
 const txDe = out => (/tx\/([0-9a-f]{64})/.exec(out.stderr + out.stdout) || [])[1] || null;
 
+// Estado de la conexión para la interfaz. Solo datos públicos: la clave nunca sale de la CLI.
+const HORIZON = process.env.HORIZON_URL || 'https://horizon-testnet.stellar.org';
+let cuentaPublica = null;
+let estadoEnCache = { hasta: 0, valor: null };
+
+// Lecturas rápidas de la CLI: van aparte de la cola de transacciones para no esperar detrás de una firma.
+function leerCli(args) {
+  return new Promise((resolve, reject) => {
+    execFile(STELLAR, args, { timeout: 8000, windowsHide: true }, (err, stdout) => err ? reject(err) : resolve(stdout.trim()));
+  });
+}
+async function saldoXLM(cuenta) {
+  try {
+    const r = await fetch(`${HORIZON}/accounts/${cuenta}`, { signal: AbortSignal.timeout(5000) });
+    if (!r.ok) return null;
+    const nativo = (await r.json()).balances.find(b => b.asset_type === 'native');
+    return nativo ? Number(nativo.balance) : null;
+  } catch {
+    return null;
+  }
+}
+async function estadoRed() {
+  if (Date.now() < estadoEnCache.hasta) return estadoEnCache.valor;
+  const estado = { servidor: 'ok', red: 'testnet', contrato: CONTRACT, cuenta: null, saldoXLM: null, cli: false };
+  try {
+    cuentaPublica = cuentaPublica || await leerCli(['keys', 'address', SOURCE]);
+    estado.cuenta = cuentaPublica;
+    estado.cli = true;
+    estado.saldoXLM = await saldoXLM(cuentaPublica);
+  } catch {
+    estado.cli = false;
+  }
+  estadoEnCache = { hasta: Date.now() + 15000, valor: estado };
+  return estado;
+}
+
 function leerCuerpo(req) {
   return new Promise((resolve, reject) => {
     let s = '';
@@ -80,6 +116,11 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === 'GET' && url.pathname === '/api/config') {
       return responder(res, 200, { contrato: CONTRACT, red: 'testnet' });
+    }
+
+    // Lo que la interfaz muestra como estado del sistema: servidor, cuenta de la fundación y saldo.
+    if (req.method === 'GET' && url.pathname === '/api/estado') {
+      return responder(res, 200, await estadoRed());
     }
 
     if (req.method === 'POST' && url.pathname === '/api/aporte') {

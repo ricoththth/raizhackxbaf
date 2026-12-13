@@ -2,6 +2,8 @@
 // El servidor guarda la clave de la cuenta de la fundación; el navegador nunca la ve.
 import { hashRecibo, hashPaso, ultimoHash } from '/core/hash.js';
 import { validarRecibo, validarPaso } from '/core/validar.js';
+import { consultarEstado } from './estado-red.js';
+import { mostrarError } from './ui.js';
 
 const FN = { en_inventario: 'mover_a_inventario', entregado: 'registrar_entrega', uso_interno: 'registrar_uso_interno' };
 const aleatorio = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => b.toString(16).padStart(2, '0')).join('');
@@ -15,7 +17,18 @@ export async function api(ruta, cuerpo) {
   return j;
 }
 
-// Muestra la capa de espera mientras corre fn. Si falla avisa y devuelve undefined.
+// Antes de firmar, comprueba que el servidor y la cuenta estén listos (prevención de errores).
+// Si no lo están, el error trae el texto que debe ver la persona y qué hacer.
+export async function asegurarRed() {
+  const { resultado } = await consultarEstado();
+  if (resultado.bloquea) {
+    const error = new Error(resultado.titulo);
+    error.amigable = { titulo: resultado.titulo, detalle: resultado.detalle };
+    throw error;
+  }
+}
+
+// Muestra la capa de espera mientras corre fn. Si falla explica qué pasó y devuelve undefined.
 export async function conCarga(mensaje, fn) {
   const capa = document.querySelector('#carga');
   document.querySelector('#carga-msg').textContent = mensaje;
@@ -23,7 +36,7 @@ export async function conCarga(mensaje, fn) {
   try {
     return await fn();
   } catch (e) {
-    alert('Error: ' + e.message);
+    mostrarError(e);
   } finally {
     capa.classList.remove('on');
   }

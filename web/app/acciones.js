@@ -1,14 +1,14 @@
 // Botones y campos: un solo oyente por tipo de evento, guiado por los atributos data-* del marcado.
 import {
-  cargarAportes, guardarAportes, buscarAporte, leerBorrador, guardarBorrador, borrarBorrador,
+  cargarAportes, guardarAportes, leerBorrador, guardarBorrador, borrarBorrador,
   leerAsignacion, guardarAsignacion, borrarAsignacion, leerUmbrales, guardarUmbrales
 } from './datos.js';
 import { DEST, mensajeDestino } from '/core/dominio.js';
-import { crearAporte, agregarEvento, conCarga } from './conexion.js';
+import { crearAporte, agregarEvento, conCarga, asegurarRed } from './conexion.js';
+import { mostrar, mostrarDespues, mostrarError } from './ui.js';
 
 const repintar = () => dispatchEvent(new HashChangeEvent('hashchange'));
 const ir = ruta => { location.hash = ruta; };
-const avisar = texto => sessionStorage.setItem('aviso', texto); // lo muestra main.js en la siguiente pantalla
 const esperar = ms => new Promise(r => setTimeout(r, ms));
 
 /* ---------- Asistente: nueva donación ---------- */
@@ -24,25 +24,34 @@ function quitarItem(indice) {
 }
 function siguiente(paso) {
   const b = leerBorrador();
-  if (paso === 1 && b.avisar && !b.contacto.trim()) return alert('Escribe el correo o WhatsApp para poder avisarle.');
+  if (paso === 1 && b.avisar && !b.contacto.trim()) {
+    return mostrar('error', 'Falta el contacto', 'Escribe el correo o WhatsApp para poder avisarle, o desmarca la casilla.');
+  }
   if (paso === 2) {
     const malo = b.items.find(i => !(i.cantidad >= 1) || !i.unidad.trim());
-    if (malo) return alert('Cada ítem necesita una cantidad de 1 o más y una unidad.');
+    if (malo) return mostrar('error', 'Revisa los ítems', 'Cada ítem necesita una cantidad de 1 o más y una unidad.');
   }
   ir(`#/recepcion/nueva/${paso + 1}`);
 }
 async function registrar() {
+  try {
+    await asegurarRed(); // si el servidor o la cuenta no están listos, se avisa antes de empezar
+  } catch (e) {
+    return mostrarError(e);
+  }
   ir('#/recepcion/registrando');
   await esperar(80);
-  const mostrar = texto => { const p = document.querySelector('#progreso'); if (p) p.textContent = texto; };
+  const mostrarProgreso = texto => { const p = document.querySelector('#progreso'); if (p) p.textContent = texto; };
   try {
-    const aporte = await crearAporte(leerBorrador(), mostrar);
+    const aporte = await crearAporte(leerBorrador(), mostrarProgreso);
     guardarAportes([...cargarAportes(), aporte]);
     borrarBorrador();
+    mostrarDespues('ok', 'Aporte registrado en Stellar', 'Entrega el comprobante al donante.');
     ir(`#/recepcion/comprobante/${aporte.recibo.id}`);
   } catch (e) {
-    alert('No se pudo registrar: ' + e.message);
-    ir('#/recepcion/nueva/3');
+    ir('#/recepcion/nueva/3'); // se vuelve a la revisión con todo lo escrito, y se explica qué pasó
+    await esperar(200);
+    mostrarError(e);
   }
 }
 
@@ -50,14 +59,18 @@ async function registrar() {
 async function aInventario(id) {
   const todos = cargarAportes();
   const a = todos.find(x => x.recibo.id === id);
-  const ok = await conCarga('Pasando a inventario en Stellar…', async () => { await agregarEvento(a, 'en_inventario', 'ninguno', 0); return true; });
-  if (ok) guardarAportes(todos);
+  const ok = await conCarga('Pasando a inventario en Stellar…', async () => {
+    await asegurarRed();
+    await agregarEvento(a, 'en_inventario', 'ninguno', 0);
+    return true;
+  });
+  if (ok) { guardarAportes(todos); mostrarDespues('ok', 'Aporte en inventario', 'Ya aparece en Administración para asignarle un destino.'); }
   repintar();
 }
 function siguienteAsignar(paso) {
   const s = leerAsignacion();
-  if (paso === 1 && !s.ids.length) return alert('Elige al menos un aporte.');
-  if (paso === 2 && !(s.beneficiarios >= 1)) return alert('Indica a cuántos beneficiarios llega (1 o más).');
+  if (paso === 1 && !s.ids.length) return mostrar('error', 'Elige un aporte', 'Marca al menos un aporte para destinar.');
+  if (paso === 2 && !(s.beneficiarios >= 1)) return mostrar('error', 'Falta el número de beneficiarios', 'Indica a cuántos niños o personas llega (1 o más).');
   ir(`#/admin/asignar/${paso + 1}`);
 }
 async function asignar() {
@@ -67,15 +80,16 @@ async function asignar() {
   const tipo = d.grupo === 'interno' ? 'uso_interno' : 'entregado';
   const todos = cargarAportes();
   const ok = await conCarga(`Firmando ${s.ids.length} aporte(s) en Stellar…`, async () => {
+    await asegurarRed();
     for (const id of s.ids) await agregarEvento(todos.find(x => x.recibo.id === id), tipo, s.destino, beneficiarios);
     return true;
   });
-  if (!ok) return;
+  if (!ok) return; // el error ya se explicó en pantalla y los datos escritos se conservan
   guardarAportes(todos);
   borrarAsignacion();
   const avisos = s.ids.map(id => todos.find(x => x.recibo.id === id)).filter(a => a.contacto)
     .map(a => `Notificación (simulada) a ${a.contacto}: ${mensajeDestino(a)}`);
-  avisar(avisos.length ? avisos.join(' · ') : 'Destino registrado. Ningún donante pidió aviso.');
+  mostrarDespues('ok', 'Destino registrado en Stellar', avisos.length ? avisos.join(' · ') : 'Ningún donante pidió que se le avisara.');
   ir('#/admin/impacto');
 }
 
@@ -94,7 +108,8 @@ const ACCIONES = {
   'siguiente-asignar': b => siguienteAsignar(Number(b.dataset.paso)),
   'asignar': () => asignar(),
   'imprimir': () => window.print(),
-  'copiar-enlace': b => copiarEnlace(b)
+  'copiar-enlace': b => copiarEnlace(b),
+  'cerrar-aviso': b => b.closest('.aviso').remove()
 };
 
 document.addEventListener('click', e => {

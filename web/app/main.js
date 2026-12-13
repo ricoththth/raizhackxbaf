@@ -2,36 +2,35 @@
 // acciones.js registra los oyentes de botones y campos; aquí solo se importa.
 import { resolver, ROLES, MENU } from './router.js';
 import { esc } from './comun.js';
+import { tomarMensaje } from './ui.js';
+import { iniciarEstado } from './estado-red.js';
 import './acciones.js';
 
 const $ = selector => document.querySelector(selector);
 
 function pintarNavegacion(rol, ruta) {
   $('#roles').innerHTML = Object.entries(ROLES)
-    .map(([clave, r]) => `<a href="${r.inicio}" class="${clave === rol ? 'on' : ''}">${r.nombre}</a>`).join('');
-  $('#menu').innerHTML = MENU[rol]
-    .map(([href, texto]) => `<a href="${href}" class="${ruta.startsWith(href.slice(1).replace(/\/\d$/, '')) ? 'on' : ''}">${texto}</a>`).join('');
-}
-
-// Un aviso de una sola vez (por ejemplo, la notificación simulada al donante) se muestra arriba de la pantalla.
-function tomarAviso() {
-  const texto = sessionStorage.getItem('aviso');
-  sessionStorage.removeItem('aviso');
-  return texto ? `<div class="nota" role="status">${esc(texto)}</div>` : '';
+    .map(([clave, r]) => `<a href="${r.inicio}" class="${clave === rol ? 'on' : ''}" ${clave === rol ? 'aria-current="true"' : ''}>${r.nombre}</a>`).join('');
+  $('#menu').innerHTML = MENU[rol].map(([href, texto]) => {
+    const activo = ruta.startsWith(href.slice(1).replace(/\/\d$/, ''));
+    return `<a href="${href}" class="${activo ? 'on' : ''}" ${activo ? 'aria-current="page"' : ''}>${texto}</a>`;
+  }).join('');
 }
 
 export async function render() {
   const ruta = location.hash.slice(1) || '/recepcion';
   const { rol, pantalla } = resolver(ruta);
   pintarNavegacion(rol, ruta);
-  const aviso = tomarAviso();
-  $('#vista').innerHTML = '<p class="vacio">Cargando…</p>';
+  const mensaje = tomarMensaje(); // un aviso de una sola vez, por ejemplo la notificación simulada al donante
+  $('#vista').innerHTML = '<p class="vacio" role="status">Cargando…</p>';
   try {
-    $('#vista').innerHTML = aviso + await pantalla();
+    $('#vista').innerHTML = mensaje + await pantalla();
   } catch (e) {
-    $('#vista').innerHTML = `${aviso}<p class="mal">No se pudo mostrar la pantalla: ${esc(e.message)}</p>`;
+    $('#vista').innerHTML = `${mensaje}<p class="mal">No se pudo mostrar la pantalla: ${esc(e.message)}</p>`;
   }
+  document.title = `${$('#vista h1')?.textContent || 'Inicio'} · Aporte en especie verificable`;
 }
 
 addEventListener('hashchange', render);
+iniciarEstado();
 render();

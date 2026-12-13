@@ -1,0 +1,9 @@
+{
+  "name": "core",
+  "private": true,
+  "type": "module",
+  "description": "Canonicalización, hash y verificación de recibos en especie. Sin dependencias.",
+  "scripts": {
+    "test": "node --test"
+  }
+}

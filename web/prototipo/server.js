@@ -11,7 +11,7 @@ const path = require('path');
 const { execFile } = require('child_process');
 
 const PORT = Number(process.env.PORT || 5173);
-const CONTRACT = process.env.CONTRACT_ID || 'CDMDWW27NV5KBLV36NMJKIV4PBNNB7WNVTPEUJIWG7UXO43ZMBOPGKUY';
+const CONTRACT = process.env.CONTRACT_ID || 'CBPIMCGN3TSJKDKVUMVHSAQ7RHWMU3L3MMW7BBL5JVV6INTSC6MYSTPY';
 const SOURCE = process.env.STELLAR_SOURCE || 'fundacion';
 const STELLAR = process.env.STELLAR_BIN || 'stellar';
 

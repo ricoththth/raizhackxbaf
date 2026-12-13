@@ -27,3 +27,9 @@ Abre http://localhost:5173.
 - Cada paso es una transacción real (unos segundos). El estado se aplica a todos los ítems del aporte a la vez.
 - El QR es simulado. No hay autenticación: es solo para desarrollo local.
 - "Alterar cantidad" cambia el recibo guardado localmente y hace fallar la verificación: el hash ya no coincide con lo anclado.
+
+## Pantallas
+
+1. **Fundación:** registra el aporte (con contacto opcional del donante), lo pasa a inventario y define su destino: se queda en la fundación (alimentación, desarrollo psicomotriz, autocuidado) o va directo a un niño, varios niños o una familia, con el número de beneficiarios. Nunca nombres (ADR 0003).
+2. **Donante:** QR, verificación contra el contrato, línea de tiempo y mensaje simbólico según el destino. La notificación al contacto está simulada.
+3. **Inventario:** lo recibido, disponible, entregado y de uso interno por tipo, con umbrales editables que marcan lo que hace falta.

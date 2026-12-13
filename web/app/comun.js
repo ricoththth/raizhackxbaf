@@ -37,3 +37,28 @@ export function qrSvg(hash) {
   return `<svg viewBox="0 0 ${N * c} ${N * c}" width="170" height="170" role="img" aria-label="Código QR simulado"
     style="background:#fff;border:6px solid #fff;outline:2px solid #666">${celdas}</svg>`;
 }
+
+/* ---------- Lectura rápida: cada pantalla dice para qué sirve y en qué paso va el aporte ---------- */
+
+// Frase corta bajo el título: para qué sirve la pantalla y qué hacer ahora.
+export const intro = texto => `<p class="intro">${esc(texto)}</p>`;
+
+// Avance de un aporte en tres paradas: Recibido → En inventario → Con destino.
+const PARADAS = ['Recibido', 'En inventario', 'Con destino'];
+const PARADA_DE = { recibido: 0, en_inventario: 1, entregado: 2, uso_interno: 2 };
+export function rastro(estado) {
+  const actual = PARADA_DE[estado] ?? 0;
+  const paradas = PARADAS.map((nombre, i) => {
+    const clase = i < actual ? 'hecho' : i === actual ? 'actual' : '';
+    return `<li class="${clase}"${i === actual ? ' aria-current="step"' : ''}>${nombre}</li>`;
+  });
+  return `<ol class="rastro" aria-label="Avance del aporte: ${PARADAS[actual]}">${paradas.join('')}</ol>`;
+}
+
+// Etiqueta corta con símbolo, para que el significado no dependa solo del color.
+const SIMBOLOS = { ok: '✔ ', alerta: '! ', neutro: '' };
+export const chip = (texto, tipo = 'neutro') => `<span class="chip ${tipo}">${SIMBOLOS[tipo] ?? ''}${esc(texto)}</span>`;
+
+// Lista numerada de pasos: [{ titulo, detalle }].
+export const flujo = pasos => `<ol class="flujo">${pasos.map((p, i) =>
+  `<li><b aria-hidden="true">${i + 1}</b><span><strong>${esc(p.titulo)}</strong><br>${esc(p.detalle)}</span></li>`).join('')}</ol>`;

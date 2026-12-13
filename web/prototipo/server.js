@@ -15,11 +15,8 @@ const CONTRACT = process.env.CONTRACT_ID || 'CBPIMCGN3TSJKDKVUMVHSAQ7RHWMU3L3MMW
 const SOURCE = process.env.STELLAR_SOURCE || 'fundacion';
 const STELLAR = process.env.STELLAR_BIN || 'stellar';
 
-const HEX64 = /^[0-9a-f]{64}$/;
-// Categorías genéricas de destino (ADR 0003). Nunca nombres de personas.
-const DESTINOS_OK = ['alimentacion', 'psicomotriz', 'autocuidado', 'un_nino', 'los_ninos', 'una_familia'];
-const entero = (v, min, max) => Number.isInteger(v) && v >= min && v <= max;
-const FUNCIONES = ['mover_a_inventario', 'registrar_entrega', 'registrar_uso_interno'];
+// Toda la validación de entradas vive en validar.js, que tiene sus propias pruebas.
+const { validarAporte, validarEvento, origenPermitido } = require('./validar');
 
 // Una transacción a la vez: evita choques de número de secuencia de la cuenta.
 let cola = Promise.resolve();
@@ -109,9 +106,8 @@ const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://localhost');
     // Solo desde esta misma página: evita que otra web abra transacciones contra el servidor local.
-    if (req.method === 'POST') {
-      const o = req.headers.origin;
-      if (o && o !== `http://localhost:${PORT}` && o !== `http://127.0.0.1:${PORT}`) return responder(res, 403, { error: 'origen no permitido' });
+    if (req.method === 'POST' && !origenPermitido(req.headers.origin, PORT)) {
+      return responder(res, 403, { error: 'origen no permitido' });
     }
 
     if (req.method === 'GET' && url.pathname === '/api/config') {
@@ -125,8 +121,8 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === 'POST' && url.pathname === '/api/aporte') {
       const b = await leerCuerpo(req);
-      if (!HEX64.test(b.recibo_hash) || !Array.isArray(b.cantidades) || b.cantidades.length < 1 || b.cantidades.length > 50
-        || !b.cantidades.every(c => entero(c, 1, 1000000))) return responder(res, 400, { error: 'datos inválidos' });
+      const problema = validarAporte(b);
+      if (problema) return responder(res, 400, { error: 'datos inválidos: ' + problema });
       const out = await invocar('registrar_aporte', { recibo_hash: b.recibo_hash, cantidades: JSON.stringify(b.cantidades) }, true);
       return responder(res, 200, { tx: txDe(out) });
     }
@@ -134,12 +130,8 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && url.pathname === '/api/evento') {
       const b = await leerCuerpo(req);
       // Entrega y uso interno llevan categoría de destino y número de beneficiarios (nunca nombres).
-      const conDestino = b.fn === 'registrar_entrega' || b.fn === 'registrar_uso_interno';
-      if (!FUNCIONES.includes(b.fn) || !HEX64.test(b.recibo_hash) || !HEX64.test(b.hash_previo) || !HEX64.test(b.evento_hash)
-        || !entero(b.item, 0, 49) || !entero(b.cantidad, 1, 1000000)
-        || (conDestino && (!DESTINOS_OK.includes(b.destino) || !entero(b.beneficiarios, 0, 1000000)))) {
-        return responder(res, 400, { error: 'datos inválidos' });
-      }
+      const { error, conDestino } = validarEvento(b);
+      if (error) return responder(res, 400, { error: 'datos inválidos: ' + error });
       const params = { recibo_hash: b.recibo_hash, hash_previo: b.hash_previo, item: b.item, cantidad: b.cantidad };
       if (conDestino) { params.destino = b.destino; params.beneficiarios = b.beneficiarios; }
       params.evento_hash = b.evento_hash;

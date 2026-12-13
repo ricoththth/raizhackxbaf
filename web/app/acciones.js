@@ -55,6 +55,14 @@ async function registrar() {
   }
 }
 
+// Salida siempre disponible (Nielsen 3): la persona puede abandonar el asistente, pero se le pregunta antes de perder lo escrito.
+function descartarBorrador() {
+  if (!confirm('¿Descartar lo que escribiste? No se puede recuperar.')) return;
+  borrarBorrador();
+  mostrarDespues('info', 'Borrador descartado', 'Puedes empezar una nueva donación cuando quieras.');
+  ir('#/recepcion');
+}
+
 /* ---------- Inventario y asistente: asignar destino ---------- */
 async function aInventario(id) {
   const todos = cargarAportes();
@@ -110,12 +118,20 @@ const ACCIONES = {
   'imprimir': () => window.print(),
   'copiar-enlace': b => copiarEnlace(b),
   'cerrar-aviso': b => b.closest('.aviso').remove(),
+  'descartar-borrador': () => descartarBorrador(),
   'reconsultar': () => repintar() // la pantalla Red Stellar vuelve a preguntar al servidor al dibujarse
 };
 
 document.addEventListener('click', e => {
   const boton = e.target.closest('[data-accion]');
   if (boton && ACCIONES[boton.dataset.accion]) ACCIONES[boton.dataset.accion](boton);
+});
+
+// Atajo para quien usa teclado (Nielsen 7): Enter en un campo de un asistente avanza al siguiente paso.
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Enter' || !e.target.matches('input:not([type=checkbox]):not([type=radio]), select')) return;
+  const avanzar = document.querySelector('[data-accion=siguiente], [data-accion=siguiente-asignar]');
+  if (avanzar) { e.preventDefault(); avanzar.click(); }
 });
 
 /* ---------- Campos: guardan lo escrito en el borrador o en la selección ---------- */

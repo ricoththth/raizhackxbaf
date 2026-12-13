@@ -6,6 +6,11 @@ import {
 import { esc, fmt, enlace, nota, indicadorPasos, resumenItems } from '../comun.js';
 
 const ETAPAS = ['Aportes', 'Destino', 'Confirmar'];
+const AYUDA = [
+  'Aquí aparecen los aportes que ya están en inventario. Marca los que se van a destinar juntos al mismo fin.',
+  '"Se queda en la fundación" es para lo que usa la fundación misma (comida diaria, actividades). "Va directo a beneficiarios" es para lo que se entrega a niños o a una familia. Solo se registra cuántos son, nunca sus nombres.',
+  'Este es el último paso: al firmar se escribe en Stellar y no se puede deshacer. El mensaje de abajo es el que verá el donante.'
+];
 
 export function inventario() {
   const inv = calcularInventario(cargarAportes());
@@ -38,7 +43,8 @@ export function asignarPaso(paso) {
     ? `<button class="principal" data-accion="siguiente-asignar" data-paso="${paso}">Siguiente</button>`
     : `<button class="principal" data-accion="asignar">Firmar y registrar</button>`;
   return `<h1>Asignar destino</h1>${indicadorPasos(paso, ETAPAS)}
-    <div class="caja">${cuerpo}</div><div class="acciones">${atras}${siguiente}</div>`;
+    <div class="caja">${cuerpo}</div><div class="acciones">${atras}${siguiente}</div>
+    <details class="ayuda"><summary>¿Necesitas ayuda con este paso?</summary><p>${esc(AYUDA[paso - 1])}</p></details>`;
 }
 
 function asignar1(s) {

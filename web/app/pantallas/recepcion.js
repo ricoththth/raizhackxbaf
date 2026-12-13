@@ -5,6 +5,11 @@ import { estadoActual, ESTADOS, TIPOS_ITEM } from '/core/dominio.js';
 import { esc, fmt, enlace, nota, indicadorPasos, qrSvg, urlDonante, resumenItems } from '../comun.js';
 
 const ETAPAS = ['Donante', 'Ítems', 'Revisión'];
+const AYUDA = [
+  'Escribe el nombre o alias y un contacto solo si el donante quiere que se le avise qué se hizo con su aporte. Puedes dejarlo todo vacío.',
+  'Agrega un ítem por cada tipo de cosa recibida. La cantidad es cuántas unidades, bolsas o kits llegaron.',
+  'Revisa que todo esté bien. Al registrar se guarda una huella en Stellar y no se puede borrar; si algo falla, tus datos se conservan.'
+];
 
 export function panelDia() {
   const todos = cargarAportes();
@@ -41,9 +46,12 @@ export function nuevaDonacion(paso) {
   const siguiente = paso < 3
     ? `<button class="principal" data-accion="siguiente" data-paso="${paso}">Siguiente</button>`
     : `<button class="principal" data-accion="registrar">Registrar en Stellar</button>`;
+  const ayuda = AYUDA[paso - 1];
   return `<h1>Nueva donación</h1>${indicadorPasos(paso, ETAPAS)}
     <div class="caja">${cuerpo}</div>
-    <div class="acciones">${atras}${siguiente}</div>`;
+    <div class="acciones">${atras}${siguiente}
+      <button class="chico" data-accion="descartar-borrador">Descartar borrador</button></div>
+    <details class="ayuda"><summary>¿Necesitas ayuda con este paso?</summary><p>${esc(ayuda)}</p></details>`;
 }
 
 function paso1(b) {

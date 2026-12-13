@@ -92,3 +92,7 @@ td { border-bottom: 1px dashed #aaa; padding: 5px 4px; }
 .ayuda { border: 2px dashed #888; border-radius: 6px; padding: 8px 12px; margin-bottom: 14px; background: #fff; }
 .ayuda summary { cursor: pointer; font-weight: 600; }
 table th[scope=row] { width: 38%; font-weight: 500; color: #555; border-bottom: 1px dashed #aaa; }
+
+/* Salto al contenido para quien navega con teclado: solo se ve al enfocarlo */
+.saltar { position: absolute; left: -9999px; top: 0; padding: 8px 14px; background: #fff; border: 2px solid #1f5fbf; z-index: 20; }
+.saltar:focus { left: 8px; top: 8px; }

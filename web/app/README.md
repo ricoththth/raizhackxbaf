@@ -17,7 +17,7 @@ Abre http://localhost:5173/app/. El servidor es el mismo del prototipo: sirve la
 | Rol | Pantallas |
 |---|---|
 | Recepción | Panel del día · Nueva donación (donante, ítems, revisión) · Registrando en Stellar · Comprobante con QR |
-| Administración | Inventario · Asignar destino (aportes, destino, confirmar) · Impacto |
+| Administración | Inventario · Asignar destino (aportes, destino, confirmar) · Impacto · Red Stellar |
 | Donante | Mis aportes · Mi aporte con verificación · ¿Cómo sé que es real? · Lo que hace falta hoy |
 
 ## Estructura
@@ -40,3 +40,7 @@ La lógica compartida (hash, cadena, validación, destinos, mensajes, inventario
 - El QR y la notificación al donante están simulados.
 - No hay inicio de sesión: el rol es un selector. Solo para desarrollo local.
 - Los beneficiarios nunca se identifican por nombre (ADR 0003).
+
+## Estado de Stellar y usabilidad
+
+La cabecera muestra siempre si el servidor y la cuenta de Stellar responden, y la pantalla **Red Stellar** (Administración) detalla la cuenta, el saldo, el contrato y las últimas transacciones. El servidor expone `GET /api/estado` con solo datos públicos. Cómo se aplican las 10 heurísticas de Nielsen: [docs/usabilidad-nielsen.md](../../docs/usabilidad-nielsen.md).

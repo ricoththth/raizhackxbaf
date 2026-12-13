@@ -1,7 +1,7 @@
 #![no_std]
 //! Contrato único para todos los aportes en especie. Ver docs/adr/0002-contrato-soroban.md.
 //!
-//! ESTADO: borrador. Compila y pasa los tests en CI; sin desplegar aún en testnet.
+//! ESTADO: borrador. Compila y pasa los tests en CI; solo en testnet.
 
 use soroban_sdk::{
     contract, contracterror, contractimpl, contracttype, symbol_short, Address, BytesN, Env,
@@ -75,6 +75,7 @@ fn guardar(env: &Env, h: &BytesN<32>, a: &Aporte) {
 }
 
 /// Aplica un cambio de cantidad a un ítem, valida la cadena de hashes y emite el evento.
+/// `destino` es una categoría genérica y `beneficiarios` solo un número: nunca nombres.
 fn transicion(
     env: &Env,
     recibo_hash: BytesN<32>,
@@ -84,6 +85,7 @@ fn transicion(
     cantidad: u32,
     tipo: Symbol,
     destino: Symbol,
+    beneficiarios: u32,
     aplicar: fn(&mut Item, u32) -> Result<(), Error>,
 ) -> Result<(), Error> {
     exigir_fundacion(env)?;
@@ -101,7 +103,7 @@ fn transicion(
     guardar(env, &recibo_hash, &aporte);
     env.events().publish(
         (tipo, recibo_hash),
-        (item, cantidad, destino, hash_previo, evento_hash),
+        (item, cantidad, destino, beneficiarios, hash_previo, evento_hash),
     );
     Ok(())
 }
@@ -181,11 +183,13 @@ impl RecibosEnEspecie {
     ) -> Result<(), Error> {
         transicion(
             &env, recibo_hash, hash_previo, evento_hash, item, cantidad,
-            symbol_short!("inventar"), symbol_short!("ninguno"), a_inventario,
+            symbol_short!("inventar"), symbol_short!("ninguno"), 0, a_inventario,
         )
     }
 
-    /// Entrega a los niños. `destino` es genérico (p. ej. `refuerzo`), nunca datos de personas.
+    /// Entrega directa a un niño, varios niños o una familia.
+    /// `destino` es una categoría genérica (p. ej. `un_nino`, `los_ninos`, `una_familia`) y
+    /// `beneficiarios` cuántas personas se benefician. Nunca nombres.
     pub fn registrar_entrega(
         env: Env,
         recibo_hash: BytesN<32>,
@@ -193,26 +197,31 @@ impl RecibosEnEspecie {
         item: u32,
         cantidad: u32,
         destino: Symbol,
+        beneficiarios: u32,
         evento_hash: BytesN<32>,
     ) -> Result<(), Error> {
         transicion(
             &env, recibo_hash, hash_previo, evento_hash, item, cantidad,
-            symbol_short!("entrega"), destino, a_entrega,
+            symbol_short!("entrega"), destino, beneficiarios, a_entrega,
         )
     }
 
     /// Lo que se queda para el funcionamiento de la fundación.
+    /// `destino` es la categoría (p. ej. `alimentacion`, `psicomotriz`, `autocuidado`) y
+    /// `beneficiarios` cuántos niños se benefician (0 si no aplica).
     pub fn registrar_uso_interno(
         env: Env,
         recibo_hash: BytesN<32>,
         hash_previo: BytesN<32>,
         item: u32,
         cantidad: u32,
+        destino: Symbol,
+        beneficiarios: u32,
         evento_hash: BytesN<32>,
     ) -> Result<(), Error> {
         transicion(
             &env, recibo_hash, hash_previo, evento_hash, item, cantidad,
-            symbol_short!("interno"), symbol_short!("ninguno"), a_uso_interno,
+            symbol_short!("interno"), destino, beneficiarios, a_uso_interno,
         )
     }
 

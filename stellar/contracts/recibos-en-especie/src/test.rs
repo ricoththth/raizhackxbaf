@@ -20,8 +20,8 @@ fn flujo_completo() {
     let c = RecibosEnEspecieClient::new(&env, &id);
     c.registrar_aporte(&h(&env, 1), &vec![&env, 3u32, 20u32]);
     c.mover_a_inventario(&h(&env, 1), &h(&env, 1), &0, &3, &h(&env, 2));
-    c.registrar_entrega(&h(&env, 1), &h(&env, 2), &0, &2, &symbol_short!("refuerzo"), &h(&env, 3));
-    c.registrar_uso_interno(&h(&env, 1), &h(&env, 3), &0, &1, &h(&env, 4));
+    c.registrar_entrega(&h(&env, 1), &h(&env, 2), &0, &2, &symbol_short!("un_nino"), &1, &h(&env, 3));
+    c.registrar_uso_interno(&h(&env, 1), &h(&env, 3), &0, &1, &symbol_short!("alimentar"), &60, &h(&env, 4));
     let a = c.ver_aporte(&h(&env, 1));
     assert_eq!(
         a.items.get(0).unwrap(),
@@ -36,7 +36,17 @@ fn no_entrega_mas_de_lo_que_hay_en_inventario() {
     let c = RecibosEnEspecieClient::new(&env, &id);
     c.registrar_aporte(&h(&env, 1), &vec![&env, 5u32]);
     c.mover_a_inventario(&h(&env, 1), &h(&env, 1), &0, &2, &h(&env, 2));
-    let r = c.try_registrar_entrega(&h(&env, 1), &h(&env, 2), &0, &3, &symbol_short!("refuerzo"), &h(&env, 3));
+    let r = c.try_registrar_entrega(&h(&env, 1), &h(&env, 2), &0, &3, &symbol_short!("un_nino"), &1, &h(&env, 3));
+    assert_eq!(r, Err(Ok(Error::SuperaInventario)));
+}
+
+#[test]
+fn uso_interno_tambien_respeta_el_inventario() {
+    let (env, id) = setup();
+    let c = RecibosEnEspecieClient::new(&env, &id);
+    c.registrar_aporte(&h(&env, 1), &vec![&env, 5u32]);
+    c.mover_a_inventario(&h(&env, 1), &h(&env, 1), &0, &2, &h(&env, 2));
+    let r = c.try_registrar_uso_interno(&h(&env, 1), &h(&env, 2), &0, &3, &symbol_short!("alimentar"), &10, &h(&env, 3));
     assert_eq!(r, Err(Ok(Error::SuperaInventario)));
 }
 

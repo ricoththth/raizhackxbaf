@@ -37,6 +37,10 @@ Aquí no se mueve dinero ni tokens: lo que se contabiliza son **cantidades de í
 - Arma la transacción sin firmar; la firma la cuenta de la fundación.
 - Confirma un cambio **solo cuando lo lee en la red**. El estado que se muestra al donante es el que devolvió el contrato, no el que calculó el servidor.
 
+## Actualización (2026-12-13)
+
+`registrar_entrega` y `registrar_uso_interno` reciben ahora un `destino` (categoría genérica) y un número de `beneficiarios`, y los emiten en el evento. Nunca nombres: ver [ADR 0003](0003-beneficiarios-sin-nombres.md). `mover_a_inventario` emite `ninguno` y 0.
+
 ## Lo que queda fuera por ahora
 
 - No hay asignación de un aporte a un destino por parte del donante.

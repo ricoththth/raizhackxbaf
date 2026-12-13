@@ -53,6 +53,13 @@ function leerCuerpo(req) {
 const responder = (res, code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify(obj)); };
 
 const CORE_DIR = path.join(__dirname, '..', '..', 'core');
+// Aplicación por pantallas (web/app): solo archivos .html, .js y .css, sin salir de esa carpeta.
+const APP_DIR = path.join(__dirname, '..', 'app');
+const TIPOS_APP = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8'
+};
 // Sirve un archivo estático sin caché, para que el prototipo siempre use el código más reciente.
 function servir(res, ruta, tipo) {
   fs.readFile(ruta, (err, datos) => {
@@ -118,6 +125,13 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && modulo) {
       return servir(res, path.join(CORE_DIR, modulo[1]), 'text/javascript; charset=utf-8');
     }
+    if (req.method === 'GET' && (url.pathname === '/app' || url.pathname === '/app/')) {
+      return servir(res, path.join(APP_DIR, 'index.html'), TIPOS_APP['.html']);
+    }
+    const archivoApp = /^\/app\/((?:[a-z0-9_-]+\/)*[a-z0-9_-]+\.(?:html|js|css))$/.exec(url.pathname);
+    if (req.method === 'GET' && archivoApp) {
+      return servir(res, path.join(APP_DIR, archivoApp[1]), TIPOS_APP[path.extname(archivoApp[1])]);
+    }
     responder(res, 404, { error: 'no encontrado' });
   } catch (e) {
     responder(res, 500, { error: e.message });
@@ -126,4 +140,5 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, '127.0.0.1', () => {
   console.log(`Prototipo en http://localhost:${PORT}  (testnet, contrato ${CONTRACT}, cuenta "${SOURCE}")`);
+  console.log(`Aplicación por pantallas en http://localhost:${PORT}/app/`);
 });

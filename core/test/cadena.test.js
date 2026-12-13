@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { hashRecibo, hashPaso } from '../hash.js';
-import { recalcularCadena } from '../cadena.js';
+import { recalcularCadena, compararConContrato } from '../cadena.js';
 
 // Construye un aporte de prueba con inventario y uso interno, igual que lo hace el prototipo.
 async function aporteDeEjemplo() {
@@ -67,4 +67,50 @@ test('romper el enlace con el paso anterior se detecta', async () => {
   a.eventos[2].pasos[0].prev = 'ff'.repeat(32);
   const r = await recalcularCadena(a);
   assert.equal(r.eventos[2].ok, false);
+});
+
+// Lo que devolvería el contrato para el aporte de ejemplo (3 bolsas y 2 juguetes, todo a uso interno).
+async function contratoDe(aporte) {
+  const r = await recalcularCadena(aporte);
+  const items = aporte.recibo.items;
+  return {
+    local: { ultimoHash: r.ultimoHash, sumas: r.sumas, items },
+    contrato: {
+      ultimo_hash: r.ultimoHash,
+      items: items.map((it, i) => ({ recibida: it.cantidad, en_inventario: r.sumas[i].en_inventario, entregada: 0, uso_interno: r.sumas[i].uso_interno }))
+    }
+  };
+}
+
+test('compararConContrato acepta lo que coincide con la red', async () => {
+  const { local, contrato } = await contratoDe(await aporteDeEjemplo());
+  assert.deepEqual(compararConContrato(contrato, local), { ok: true, motivo: '' });
+});
+
+test('compararConContrato avisa si el aporte no existe en la red', async () => {
+  const { local } = await contratoDe(await aporteDeEjemplo());
+  const r = compararConContrato(null, local);
+  assert.equal(r.ok, false);
+  assert.match(r.motivo, /no existe en la red/);
+});
+
+test('compararConContrato detecta un último hash distinto', async () => {
+  const { local, contrato } = await contratoDe(await aporteDeEjemplo());
+  const r = compararConContrato({ ...contrato, ultimo_hash: 'ff'.repeat(32) }, local);
+  assert.equal(r.ok, false);
+  assert.match(r.motivo, /último hash/);
+});
+
+test('compararConContrato detecta cantidades distintas en un ítem', async () => {
+  const { local, contrato } = await contratoDe(await aporteDeEjemplo());
+  contrato.items[1].uso_interno += 1;
+  const r = compararConContrato(contrato, local);
+  assert.equal(r.ok, false);
+  assert.match(r.motivo, /cantidades/);
+});
+
+test('compararConContrato detecta distinto número de ítems', async () => {
+  const { local, contrato } = await contratoDe(await aporteDeEjemplo());
+  const r = compararConContrato({ ...contrato, items: contrato.items.slice(0, 1) }, local);
+  assert.equal(r.ok, false);
 });

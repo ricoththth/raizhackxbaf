@@ -23,3 +23,23 @@ export async function recalcularCadena(aporte) {
   }
   return { reciboHash, eventos, ultimoHash: prev, sumas };
 }
+
+// Compara lo recalculado en local con lo que guarda el contrato (la respuesta de ver_aporte).
+// `contrato` es null si el aporte no existe en la red. `local` trae el último hash, las cantidades
+// sumadas por estado (de recalcularCadena) y los ítems del recibo. Devuelve { ok, motivo }.
+export function compararConContrato(contrato, local) {
+  if (!contrato) {
+    return { ok: false, motivo: 'Este recibo no existe en la red (su contenido cambió o nunca se registró).' };
+  }
+  if (contrato.ultimo_hash !== local.ultimoHash) {
+    return { ok: false, motivo: 'El historial no coincide con el último hash guardado en la red.' };
+  }
+  const { items, sumas } = local;
+  const cantidadesOk = contrato.items.length === items.length && contrato.items.every((it, i) =>
+    it.recibida === items[i].cantidad
+    && it.en_inventario === sumas[i].en_inventario
+    && it.entregada === sumas[i].entregada
+    && it.uso_interno === sumas[i].uso_interno);
+  if (!cantidadesOk) return { ok: false, motivo: 'Las cantidades no coinciden con la contabilidad del contrato.' };
+  return { ok: true, motivo: '' };
+}

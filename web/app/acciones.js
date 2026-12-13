@@ -1,0 +1,146 @@
+// Botones y campos: un solo oyente por tipo de evento, guiado por los atributos data-* del marcado.
+import {
+  cargarAportes, guardarAportes, buscarAporte, leerBorrador, guardarBorrador, borrarBorrador,
+  leerAsignacion, guardarAsignacion, borrarAsignacion, leerUmbrales, guardarUmbrales
+} from './datos.js';
+import { DEST, mensajeDestino } from '/core/dominio.js';
+import { crearAporte, agregarEvento, conCarga } from './conexion.js';
+
+const repintar = () => dispatchEvent(new HashChangeEvent('hashchange'));
+const ir = ruta => { location.hash = ruta; };
+const avisar = texto => sessionStorage.setItem('aviso', texto); // lo muestra main.js en la siguiente pantalla
+const esperar = ms => new Promise(r => setTimeout(r, ms));
+
+/* ---------- Asistente: nueva donación ---------- */
+function agregarItem() {
+  const b = leerBorrador();
+  b.items.push({ tipo: 'mercado', cantidad: 1, unidad: 'unidades' });
+  guardarBorrador(b); repintar();
+}
+function quitarItem(indice) {
+  const b = leerBorrador();
+  if (b.items.length > 1) b.items.splice(indice, 1);
+  guardarBorrador(b); repintar();
+}
+function siguiente(paso) {
+  const b = leerBorrador();
+  if (paso === 1 && b.avisar && !b.contacto.trim()) return alert('Escribe el correo o WhatsApp para poder avisarle.');
+  if (paso === 2) {
+    const malo = b.items.find(i => !(i.cantidad >= 1) || !i.unidad.trim());
+    if (malo) return alert('Cada ítem necesita una cantidad de 1 o más y una unidad.');
+  }
+  ir(`#/recepcion/nueva/${paso + 1}`);
+}
+async function registrar() {
+  ir('#/recepcion/registrando');
+  await esperar(80);
+  const mostrar = texto => { const p = document.querySelector('#progreso'); if (p) p.textContent = texto; };
+  try {
+    const aporte = await crearAporte(leerBorrador(), mostrar);
+    guardarAportes([...cargarAportes(), aporte]);
+    borrarBorrador();
+    ir(`#/recepcion/comprobante/${aporte.recibo.id}`);
+  } catch (e) {
+    alert('No se pudo registrar: ' + e.message);
+    ir('#/recepcion/nueva/3');
+  }
+}
+
+/* ---------- Inventario y asistente: asignar destino ---------- */
+async function aInventario(id) {
+  const todos = cargarAportes();
+  const a = todos.find(x => x.recibo.id === id);
+  const ok = await conCarga('Pasando a inventario en Stellar…', async () => { await agregarEvento(a, 'en_inventario', 'ninguno', 0); return true; });
+  if (ok) guardarAportes(todos);
+  repintar();
+}
+function siguienteAsignar(paso) {
+  const s = leerAsignacion();
+  if (paso === 1 && !s.ids.length) return alert('Elige al menos un aporte.');
+  if (paso === 2 && !(s.beneficiarios >= 1)) return alert('Indica a cuántos beneficiarios llega (1 o más).');
+  ir(`#/admin/asignar/${paso + 1}`);
+}
+async function asignar() {
+  const s = leerAsignacion();
+  const d = DEST[s.destino];
+  const beneficiarios = s.destino === 'un_nino' ? 1 : s.beneficiarios;
+  const tipo = d.grupo === 'interno' ? 'uso_interno' : 'entregado';
+  const todos = cargarAportes();
+  const ok = await conCarga(`Firmando ${s.ids.length} aporte(s) en Stellar…`, async () => {
+    for (const id of s.ids) await agregarEvento(todos.find(x => x.recibo.id === id), tipo, s.destino, beneficiarios);
+    return true;
+  });
+  if (!ok) return;
+  guardarAportes(todos);
+  borrarAsignacion();
+  const avisos = s.ids.map(id => todos.find(x => x.recibo.id === id)).filter(a => a.contacto)
+    .map(a => `Notificación (simulada) a ${a.contacto}: ${mensajeDestino(a)}`);
+  avisar(avisos.length ? avisos.join(' · ') : 'Destino registrado. Ningún donante pidió aviso.');
+  ir('#/admin/impacto');
+}
+
+/* ---------- Comprobante ---------- */
+async function copiarEnlace(boton) {
+  try { await navigator.clipboard.writeText(boton.dataset.url); boton.textContent = 'Copiado'; }
+  catch { prompt('Copia el enlace:', boton.dataset.url); }
+}
+
+const ACCIONES = {
+  'agregar-item': () => agregarItem(),
+  'quitar-item': b => quitarItem(Number(b.dataset.indice)),
+  'siguiente': b => siguiente(Number(b.dataset.paso)),
+  'registrar': () => registrar(),
+  'a-inventario': b => aInventario(b.dataset.id),
+  'siguiente-asignar': b => siguienteAsignar(Number(b.dataset.paso)),
+  'asignar': () => asignar(),
+  'imprimir': () => window.print(),
+  'copiar-enlace': b => copiarEnlace(b)
+};
+
+document.addEventListener('click', e => {
+  const boton = e.target.closest('[data-accion]');
+  if (boton && ACCIONES[boton.dataset.accion]) ACCIONES[boton.dataset.accion](boton);
+});
+
+/* ---------- Campos: guardan lo escrito en el borrador o en la selección ---------- */
+document.addEventListener('input', e => {
+  const t = e.target;
+  if (t.dataset.campo) {
+    const b = leerBorrador();
+    b[t.dataset.campo] = t.type === 'checkbox' ? t.checked : t.value;
+    guardarBorrador(b);
+  }
+  if (t.dataset.campoItem) {
+    const b = leerBorrador();
+    const i = Number(t.closest('[data-item]').dataset.item);
+    b.items[i][t.dataset.campoItem] = t.dataset.campoItem === 'cantidad' ? Number(t.value) : t.value;
+    guardarBorrador(b);
+  }
+  if (t.dataset.campoAsignar) {
+    const s = leerAsignacion();
+    s[t.dataset.campoAsignar] = Math.max(1, parseInt(t.value, 10) || 1);
+    guardarAsignacion(s);
+  }
+});
+
+document.addEventListener('change', e => {
+  const t = e.target;
+  if (t.dataset.campo === 'avisar') { const b = leerBorrador(); b.avisar = t.checked; guardarBorrador(b); }
+  if (t.dataset.sel) {
+    const s = leerAsignacion();
+    s.ids = t.checked ? [...new Set([...s.ids, t.dataset.sel])] : s.ids.filter(x => x !== t.dataset.sel);
+    guardarAsignacion(s);
+    t.closest('.opcion').classList.toggle('on', t.checked);
+  }
+  if (t.dataset.destino) {
+    const s = leerAsignacion();
+    s.destino = t.dataset.destino;
+    if (s.destino === 'un_nino') s.beneficiarios = 1;
+    guardarAsignacion(s); repintar();
+  }
+  if (t.dataset.umbral) {
+    const u = leerUmbrales();
+    u[t.dataset.umbral] = Math.max(0, parseInt(t.value, 10) || 0);
+    guardarUmbrales(u); repintar();
+  }
+});

@@ -42,13 +42,13 @@ En la cadena solo van hashes, cantidades, una categoría de destino y un número
 core/     esquemas del recibo y del evento (canonicalización y hash por implementar)
 stellar/  contrato Soroban RecibosEnEspecie (+ tests y despliegue en testnet)
 api/      pendiente: endpoints para registrar y verificar
-web/      prototipo de baja fidelidad conectado a testnet
+web/      aplicación por pantallas (app/) y prototipo de una pantalla, conectados a testnet
 docs/     decisiones (ADRs) y preguntas abiertas
 ```
 
 ## Probarlo
 
-El prototipo corre con un servidor local que firma en testnet. Instrucciones en [web/prototipo/README.md](web/prototipo/README.md). El contrato y su despliegue están en [stellar/README.md](stellar/README.md). El CI (GitHub Actions) compila el contrato y corre sus tests en cada cambio.
+La aplicación por pantallas y el prototipo corren con un servidor local que firma en testnet. Instrucciones en [web/app/README.md](web/app/README.md) y [web/prototipo/README.md](web/prototipo/README.md). El contrato y su despliegue están en [stellar/README.md](stellar/README.md). El CI (GitHub Actions) compila el contrato y corre sus tests en cada cambio.
 
 ## Principios
 

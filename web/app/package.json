@@ -1,0 +1,9 @@
+{
+  "name": "app",
+  "private": true,
+  "type": "module",
+  "description": "Aplicación por pantallas. Los módulos son ES modules; las pruebas de las piezas sin navegador corren con node --test.",
+  "scripts": {
+    "test": "node --test \"test/*.test.js\""
+  }
+}

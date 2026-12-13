@@ -20,3 +20,6 @@ jobs:
 
       - name: Pruebas del servidor del prototipo
         run: node --test "web/prototipo/test/*.test.js"
+
+      - name: Pruebas de las piezas de la aplicación
+        run: node --test "web/app/test/*.test.js"

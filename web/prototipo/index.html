@@ -55,20 +55,13 @@
 <main id="app"></main>
 <div id="carga"><div>Firmando en Stellar testnet…<br><span id="carga-msg" style="font-weight:400"></span></div></div>
 
-<script>
-/* ---------- Núcleo: canonicalización + hash (la misma lógica que irá en /core) ---------- */
-function canon(v) {
-  if (Array.isArray(v)) return '[' + v.map(canon).join(',') + ']';
-  if (v && typeof v === 'object') {
-    return '{' + Object.keys(v).filter(k => v[k] !== undefined).sort()
-      .map(k => JSON.stringify(k) + ':' + canon(v[k])).join(',') + '}';
-  }
-  return JSON.stringify(v);
-}
-async function sha256(texto) {
-  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(texto));
-  return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
-}
+<script type="module">
+/* ---------- Núcleo: canonicalización, hash, cadena y validación viven en /core ---------- */
+import {
+  hashRecibo, hashPaso, ultimoHash, recalcularCadena, validarRecibo, validarPaso,
+  DESTINOS_INTERNOS, DESTINOS_DIRECTOS
+} from '/core/index.js';
+
 const rand = n => [...crypto.getRandomValues(new Uint8Array(n))].map(b => b.toString(16).padStart(2, '0')).join('');
 
 /* ---------- "Backend": servidor local (server.js) que firma y consulta el contrato ---------- */
@@ -109,6 +102,11 @@ const DEST = {
   una_familia: { grupo: 'directo', texto: 'Una familia',
     msg: (n, it) => `Hoy una familia recibió ${it}. Gracias por regar con amor esta linda semilla.` }
 };
+// Los grupos de destino del prototipo deben coincidir con las listas de core (y del contrato).
+for (const [clave, d] of Object.entries(DEST)) {
+  const lista = d.grupo === 'interno' ? DESTINOS_INTERNOS : DESTINOS_DIRECTOS;
+  if (!lista.includes(clave)) console.error('Destino que core no conoce:', clave);
+}
 const ESTADOS = {
   recibido: 'Recibido', en_inventario: 'En inventario',
   entregado: 'Entregado directamente a beneficiarios', uso_interno: 'Se quedó en la fundación para su funcionamiento'
@@ -116,15 +114,7 @@ const ESTADOS = {
 const FINALES = ['entregado', 'uso_interno'];
 const FN = { en_inventario: 'mover_a_inventario', entregado: 'registrar_entrega', uso_interno: 'registrar_uso_interno' };
 
-const hashRecibo = recibo => sha256(canon(recibo));
-// Cada paso (un ítem de un evento) encadena el hash del paso anterior. El primero encadena el hash del recibo.
-const hashPaso = (prev, p) => sha256(canon({ prev, tipo: p.tipo, fecha: p.fecha, destino: p.destino, beneficiarios: p.beneficiarios, item: p.item, cantidad: p.cantidad }));
-const ultimoHash = a => {
-  for (let i = a.eventos.length - 1; i >= 0; i--) {
-    const ps = a.eventos[i].pasos; if (ps.length) return ps[ps.length - 1].hash;
-  }
-  return a.reciboHash;
-};
+// hashRecibo, hashPaso y ultimoHash vienen de core. Cada paso encadena el hash del anterior.
 
 async function crearAporte(alias, items, obs, contacto) {
   const recibo = {
@@ -133,6 +123,8 @@ async function crearAporte(alias, items, obs, contacto) {
     donante: alias ? { alias } : undefined, items, observaciones: obs || undefined, salt: rand(16)
   };
   const limpio = JSON.parse(JSON.stringify(recibo));
+  const errores = validarRecibo(limpio); // core rechaza campos no permitidos (ADR 0003)
+  if (errores.length) throw new Error('Recibo inválido: ' + errores.join('; '));
   const rh = await hashRecibo(limpio);
   const r = await api('/api/aporte', { recibo_hash: rh, cantidades: items.map(i => i.cantidad) });
   return {
@@ -150,6 +142,8 @@ async function agregarEvento(aporte, tipo, destino, beneficiarios, nota) {
   for (let i = 0; i < aporte.recibo.items.length; i++) {
     const paso = { tipo, fecha, destino, beneficiarios, item: i, cantidad: aporte.recibo.items[i].cantidad };
     paso.prev = prev;
+    const errores = validarPaso(paso);
+    if (errores.length) throw new Error('Paso inválido: ' + errores.join('; '));
     paso.hash = await hashPaso(prev, paso);
     const cuerpo = { fn: FN[tipo], recibo_hash: aporte.reciboHash, hash_previo: prev, item: i, cantidad: paso.cantidad, evento_hash: paso.hash };
     if (tipo !== 'en_inventario') { cuerpo.destino = destino; cuerpo.beneficiarios = beneficiarios; }
@@ -177,26 +171,7 @@ function notificar(a) { // simulada: en el producto sería un correo o WhatsApp
 
 // Recalcula toda la cadena y la compara con lo que dice el contrato en la red.
 async function verificar(aporte) {
-  const rh = await hashRecibo(aporte.recibo);
-  let prev = rh;
-  const res = [];
-  const sumas = aporte.recibo.items.map(() => ({ en_inventario: 0, entregada: 0, uso_interno: 0 }));
-  for (const ev of aporte.eventos) {
-    let ok = true;
-    if (ev.tipo === 'recibido') ok = ev.hash === rh;
-    for (const p of ev.pasos) {
-      const calc = await hashPaso(prev, { ...p, cantidad: p.cantidad });
-      if (calc !== p.hash || p.prev !== prev) ok = false;
-      prev = p.hash;
-      const s = sumas[p.item];
-      if (s) {
-        if (p.tipo === 'en_inventario') s.en_inventario += p.cantidad;
-        if (p.tipo === 'entregado') s.entregada += p.cantidad;
-        if (p.tipo === 'uso_interno') s.uso_interno += p.cantidad;
-      }
-    }
-    res.push({ ev, ok });
-  }
+  const { reciboHash: rh, eventos: res, ultimoHash: prev, sumas } = await recalcularCadena(aporte);
   let cadena = { ok: false, motivo: '' };
   try {
     const r = await api('/api/aporte/' + rh);

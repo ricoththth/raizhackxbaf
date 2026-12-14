@@ -22,3 +22,19 @@ Cómo se aplica cada heurística en `web/app/`, con lo que ya está hecho y lo q
 - Lector de pantalla probado solo de forma básica (roles `alert` y `status`, `aria-current`).
 - Rol y permisos reales: hoy el rol es un selector.
 - Deshacer: lo que ya está en la cadena no se puede deshacer. La corrección se haría con un evento nuevo, aún sin diseñar.
+
+## Revisión 2: lo que no se entendía y cómo se arregló
+
+Una revisión de la interfaz como persona que la usa por primera vez encontró estos problemas:
+
+| Problema | Heurística | Cambio |
+|---|---|---|
+| Al abrir la app no se sabía qué era ni qué rol elegir | 2, 10 | Pantalla de inicio con tres tarjetas de rol ("Llegó una donación", "Decidir a dónde va lo recibido", "Quiero ver qué pasó con mi aporte") y el recorrido en cuatro pasos. |
+| Las pantallas no decían para qué servían | 2, 6 | Una frase de introducción bajo cada título. |
+| El panel mostraba números sueltos sin decir qué hacer | 6 | Caja "Qué sigue" con la próxima acción, y el aporte con su avance (Recibido, En inventario, Con destino) debajo. |
+| El inventario era una tabla de 8 columnas y "se necesita" salía en verde oscuro en todo | 1, 8 | Una tarjeta por tipo con la cifra que importa, "Hace falta" o "Suficiente" con símbolo, y el detalle en una línea. |
+| Términos técnicos ("huella coincide") | 2 | "Registro sin cambios"; "huella" solo se explica en "¿Cómo sé que es real?", en tres pasos numerados. |
+| El donante veía primero la verificación y no lo que pasó con su aporte | 6, 8 | El mensaje y el avance van primero; el veredicto trae una frase que explica qué significa. |
+| No había salida clara hacia el inicio | 3 | Enlace "← Inicio" en el menú y la marca de la cabecera lleva al inicio. |
+
+Sigue pendiente la prueba con personas de la fundación y con donantes.

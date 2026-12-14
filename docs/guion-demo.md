@@ -6,7 +6,7 @@ Una sola historia, de punta a punta: **un aporte entra, se destina y el donante 
 
 1. Enciende el servidor: `node web/prototipo/server.js`
 2. Corre la revisión: `node scripts/verificar-entorno.mjs`. Debe terminar con "Listo para la demo". Si dice ✘, arregla eso primero.
-3. Abre http://localhost:5173/app/ en el navegador y comprueba que la pastilla de la cabecera diga "✔ Conectado a Stellar".
+3. Abre http://localhost:5173/app/ en el navegador: debe verse la pantalla de inicio con los tres roles. Comprueba que la pastilla de la cabecera diga "✔ Conectado a Stellar".
 4. Deja **un aporte ya completo** (recibido, en inventario y con destino) para mostrar una línea de tiempo larga sin esperar firmas. Se puede crear con `node scripts/e2e-testnet.mjs`, o a mano antes de empezar.
 5. Ten a mano una captura de la pantalla del donante verificado, por si falla la red (ver "Plan B").
 
@@ -14,12 +14,12 @@ Una sola historia, de punta a punta: **un aporte entra, se destina y el donante 
 
 | Minuto | Pantalla | Qué hacer | Qué decir |
 |---|---|---|---|
-| 0:00 | (sin pantalla) | | Quien dona en especie hoy no sabe si lo suyo llegó a los niños o se quedó en la bodega. Queremos que lo pueda comprobar. |
+| 0:00 | Inicio | Muestra los tres roles y el recorrido de cuatro pasos. | Quien dona en especie hoy no sabe si lo suyo llegó a los niños o se quedó en la bodega. Queremos que lo pueda comprobar. |
 | 0:30 | Recepción → Nueva donación | Los 3 pasos: alias, ítems (3 bolsas de mercado), revisión. Pulsa "Registrar en Stellar". | Mientras firma: se guarda una **huella** del recibo en Stellar. No se guarda ningún nombre. |
 | 1:15 | Comprobante | Muestra el QR y el mensaje de gracias. | Esto se imprime o se manda por WhatsApp. El QR de hoy es simulado. |
-| 1:30 | Recepción → Panel | "Pasar a inventario". | Cada cambio de estado también queda anclado y enlazado al anterior. |
+| 1:30 | Recepción → Panel | Lee la caja "Qué sigue" y pulsa "Pasar a inventario". El avance del aporte pasa a "En inventario". | Cada cambio de estado también queda anclado y enlazado al anterior. |
 | 2:00 | Administración → Asignar destino | Elige el aporte, "Alimentación diaria", 60 beneficiarios. Lee el mensaje de vista previa. Firma. | La fundación decide el destino; solo se registra una categoría y un número, **nunca nombres de niños**. |
-| 3:00 | Donante → Mi aporte | Abre el aporte. Señala el veredicto verde, el mensaje y el recorrido. | El donante ve qué se hizo con su aporte y recibe un mensaje de agradecimiento. |
+| 3:00 | Donante → Mi aporte | Abre el aporte. Señala el mensaje, el avance, el veredicto verde con su explicación y el recorrido. | El donante ve qué se hizo con su aporte y recibe un mensaje de agradecimiento. |
 | 3:30 | Donante → ¿Cómo sé que es real? | Abre una transacción en Stellar Expert. | Cualquiera puede comprobarlo, sin confiar en nosotros. |
 | 4:00 | Prueba de manipulación | Altera el recibo (ver abajo) y recarga la pantalla del donante. | Si alguien cambia un solo dato, la verificación falla. |
 | 4:30 | Administración → Impacto y Red Stellar | Muestra beneficiarios alcanzados y la pastilla de estado. | La fundación rinde cuentas con números, y todo corre en la red de prueba. |

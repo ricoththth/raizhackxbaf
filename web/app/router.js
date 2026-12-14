@@ -2,6 +2,7 @@
 import { panelDia, nuevaDonacion, registrando, comprobante } from './pantallas/recepcion.js';
 import { inventario, asignarPaso, impacto } from './pantallas/admin.js';
 import { redStellar } from './pantallas/red.js';
+import { inicio } from './pantallas/inicio.js';
 import { seleccionarAporte, miAporte, comoSeSabe, queHaceFalta } from './pantallas/donante.js';
 
 export const ROLES = {
@@ -10,7 +11,9 @@ export const ROLES = {
   donante: { nombre: 'Donante', inicio: '#/donante' }
 };
 
+// El inicio no pertenece a ningún rol: no resalta ninguno ni muestra menú lateral.
 export const MENU = {
+  inicio: [],
   recepcion: [['#/recepcion', 'Panel del día'], ['#/recepcion/nueva/1', 'Nueva donación']],
   admin: [['#/admin/inventario', 'Inventario'], ['#/admin/asignar/1', 'Asignar destino'], ['#/admin/impacto', 'Impacto'], ['#/admin/red', 'Red Stellar']],
   donante: [['#/donante', 'Mis aportes'], ['#/donante/necesidades', 'Lo que hace falta hoy']]
@@ -18,6 +21,7 @@ export const MENU = {
 
 const ID = '([0-9a-f-]{36})';
 const RUTAS = [
+  [/^\/$/, 'inicio', () => inicio()],
   [/^\/recepcion$/, 'recepcion', () => panelDia()],
   [/^\/recepcion\/nueva\/([123])$/, 'recepcion', m => nuevaDonacion(Number(m[1]))],
   [/^\/recepcion\/registrando$/, 'recepcion', () => registrando()],
@@ -32,11 +36,11 @@ const RUTAS = [
   [new RegExp(`^/donante/${ID}$`), 'donante', m => miAporte(m[1])]
 ];
 
-// Devuelve el rol y la función que dibuja la pantalla. Si la ruta no existe, vuelve al inicio de Recepción.
+// Devuelve el rol y la función que dibuja la pantalla. Si la ruta no existe, vuelve a la pantalla de inicio.
 export function resolver(ruta) {
   for (const [patron, rol, vista] of RUTAS) {
     const m = patron.exec(ruta);
     if (m) return { rol, pantalla: () => vista(m) };
   }
-  return { rol: 'recepcion', pantalla: () => panelDia() };
+  return { rol: 'inicio', pantalla: () => inicio() };
 }

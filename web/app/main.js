@@ -11,14 +11,17 @@ const $ = selector => document.querySelector(selector);
 function pintarNavegacion(rol, ruta) {
   $('#roles').innerHTML = Object.entries(ROLES)
     .map(([clave, r]) => `<a href="${r.inicio}" class="${clave === rol ? 'on' : ''}" ${clave === rol ? 'aria-current="true"' : ''}>${r.nombre}</a>`).join('');
-  $('#menu').innerHTML = MENU[rol].map(([href, texto]) => {
+  const enlaces = MENU[rol].map(([href, texto]) => {
     const activo = ruta.startsWith(href.slice(1).replace(/\/\d$/, ''));
     return `<a href="${href}" class="${activo ? 'on' : ''}" ${activo ? 'aria-current="page"' : ''}>${texto}</a>`;
-  }).join('');
+  });
+  // Siempre hay una salida clara al inicio; en el inicio mismo no hay menú lateral.
+  $('#menu').innerHTML = enlaces.length ? `<a class="volver" href="#/">← Inicio</a>${enlaces.join('')}` : '';
+  document.body.classList.toggle('sin-menu', enlaces.length === 0);
 }
 
 export async function render() {
-  const ruta = location.hash.slice(1) || '/recepcion';
+  const ruta = location.hash.slice(1) || '/';
   const { rol, pantalla } = resolver(ruta);
   pintarNavegacion(rol, ruta);
   const mensaje = tomarMensaje(); // un aviso de una sola vez, por ejemplo la notificación simulada al donante

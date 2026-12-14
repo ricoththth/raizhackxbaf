@@ -2,7 +2,7 @@
 // Aquí solo hay marcado. Los botones llevan data-accion y se conectan en acciones.js.
 import { cargarAportes, buscarAporte, leerBorrador } from '../datos.js';
 import { estadoActual, ESTADOS, TIPOS_ITEM } from '/core/dominio.js';
-import { esc, fmt, enlace, nota, indicadorPasos, qrSvg, urlDonante, resumenItems } from '../comun.js';
+import { esc, fmt, enlace, nota, indicadorPasos, qrSvg, urlDonante, resumenItems, intro, rastro } from '../comun.js';
 
 const ETAPAS = ['Donante', 'Ítems', 'Revisión'];
 const AYUDA = [
@@ -13,30 +13,37 @@ const AYUDA = [
 
 export function panelDia() {
   const todos = cargarAportes();
-  const porIngresar = todos.filter(a => estadoActual(a) === 'recibido');
+  const porAnotar = todos.filter(a => estadoActual(a) === 'recibido');
   const hoy = new Date().toDateString();
   const deHoy = todos.filter(a => new Date(a.recibo.fecha).toDateString() === hoy);
   const recientes = todos.slice(-5).reverse();
+  const encabezado = '<tr><th>Qué llegó y en qué paso va</th><th></th></tr>';
+  // Cada aporte ocupa una fila con lo que llegó, cuándo y su avance debajo; la acción queda a la derecha.
   const fila = (a, accion) => `<tr>
-      <td>${resumenItems(a)}</td><td>${fmt(a.recibo.fecha)}</td>
-      <td><span class="tag">${ESTADOS[estadoActual(a)]}</span></td>
-      <td>${accion}</td></tr>`;
+      <td><b>${resumenItems(a)}</b><br><span class="mono">${fmt(a.recibo.fecha)}</span>${rastro(estadoActual(a))}</td>
+      <td class="derecha">${accion}</td></tr>`;
+  // La caja "Qué sigue" le dice a la persona cuál es su próxima acción, sin que tenga que deducirla de los números.
+  const siguiente = porAnotar.length
+    ? `<b>Qué sigue:</b> hay ${porAnotar.length} ${porAnotar.length === 1 ? 'aporte' : 'aportes'} sin anotar en el inventario. Cuando ya esté guardado, pulsa "Pasar a inventario".`
+    : '<b>Todo al día.</b> Cuando llegue una donación, pulsa "Nueva donación" para registrarla.';
   return `
   <h1>Panel del día</h1>
+  ${intro('Aquí registras lo que llega y ves en qué paso va cada aporte.')}
+  <div class="caja siguiente"><p>${siguiente}</p>${enlace('#/recepcion/nueva/1', '+ Nueva donación', 'principal grande')}</div>
   <div class="tarjetas">
-    <div class="tarjeta"><b>${porIngresar.length}</b><span>por ingresar a inventario</span></div>
+    <div class="tarjeta"><b>${porAnotar.length}</b><span>sin anotar en el inventario</span></div>
     <div class="tarjeta"><b>${deHoy.length}</b><span>registrados hoy</span></div>
     <div class="tarjeta"><b>${todos.length}</b><span>aportes en total</span></div>
   </div>
-  ${enlace('#/recepcion/nueva/1', '+ Nueva donación', 'principal grande')}
-  <h2>Por ingresar a inventario</h2>
-  <div class="caja">${porIngresar.length
-    ? `<table>${porIngresar.map(a => fila(a, `<button class="chico" data-accion="a-inventario" data-id="${a.recibo.id}">Pasar a inventario</button>`)).join('')}</table>`
+  <h2>Sin anotar en el inventario</h2>
+  <div class="caja">${porAnotar.length
+    ? `<table>${encabezado}${porAnotar.map(a => fila(a, `<button class="chico" data-accion="a-inventario" data-id="${a.recibo.id}"
+        title="Anota que este aporte ya está guardado en el inventario de la fundación">Pasar a inventario</button>`)).join('')}</table>`
     : '<p class="vacio">No hay aportes pendientes.</p>'}</div>
   <h2>Últimos registrados</h2>
   <div class="caja">${recientes.length
-    ? `<table>${recientes.map(a => fila(a, enlace(`#/recepcion/comprobante/${a.recibo.id}`, 'Comprobante', 'chico'))).join('')}</table>`
-    : '<p class="vacio">Aún no hay aportes.</p>'}</div>`;
+    ? `<table>${encabezado}${recientes.map(a => fila(a, enlace(`#/recepcion/comprobante/${a.recibo.id}`, 'Ver comprobante', 'chico'))).join('')}</table>`
+    : '<p class="vacio">Aún no hay aportes. Registra el primero con "Nueva donación".</p>'}</div>`;
 }
 
 export function nuevaDonacion(paso) {
@@ -47,7 +54,9 @@ export function nuevaDonacion(paso) {
     ? `<button class="principal" data-accion="siguiente" data-paso="${paso}">Siguiente</button>`
     : `<button class="principal" data-accion="registrar">Registrar en Stellar</button>`;
   const ayuda = AYUDA[paso - 1];
-  return `<h1>Nueva donación</h1>${indicadorPasos(paso, ETAPAS)}
+  return `<h1>Nueva donación</h1>
+    ${intro('Registra lo que llegó en tres pasos. Lo que escribes se conserva si sales y vuelves.')}
+    ${indicadorPasos(paso, ETAPAS)}
     <div class="caja">${cuerpo}</div>
     <div class="acciones">${atras}${siguiente}
       <button class="chico" data-accion="descartar-borrador">Descartar borrador</button></div>
@@ -90,6 +99,7 @@ function paso3(b) {
 
 export function registrando() {
   return `<h1>Registrando en Stellar</h1>
+    ${intro('No cierres esta página mientras se firma. Tarda unos segundos.')}
     <div class="caja"><p id="progreso">Preparando el registro…</p>
     <ul id="pasos-progreso"><li>Calcular la huella del recibo</li><li>Firmar y enviar la transacción</li><li>Confirmar en la red</li></ul></div>
     ${nota('Cada paso es una transacción real en testnet y tarda unos segundos.')}`;
@@ -101,6 +111,14 @@ export function comprobante(id) {
   const url = urlDonante(id);
   const texto = encodeURIComponent(`Gracias por regar con amor esta semilla. Aquí puedes ver qué se hizo con tu aporte: ${url}`);
   return `<h1>Comprobante</h1>
+    ${intro('El aporte quedó registrado. Entrega este comprobante al donante para que pueda ver qué pasa con lo que dio.')}
+    <div class="caja siguiente">
+      <p><b>Qué sigue:</b></p>
+      <ol class="pasos-lista">
+        <li>Entrega el QR al donante: imprímelo, copia el enlace o mándalo por WhatsApp.</li>
+        <li>Cuando el aporte esté guardado, pulsa "Pasar a inventario" en el Panel del día.</li>
+      </ol>
+    </div>
     <div class="caja centro">
       <p class="mensaje">Gracias por regar con amor esta semilla.</p>
       ${qrSvg(a.reciboHash)}
@@ -111,7 +129,8 @@ export function comprobante(id) {
       <button data-accion="imprimir">Imprimir</button>
       <button data-accion="copiar-enlace" data-url="${esc(url)}">Copiar enlace</button>
       <a class="boton" href="https://wa.me/?text=${texto}" target="_blank" rel="noopener">Enviar por WhatsApp</a>
-      ${enlace('#/recepcion/nueva/1', 'Otra donación', 'principal')}
+      ${enlace('#/recepcion', 'Ir al panel del día')}
+      ${enlace('#/recepcion/nueva/1', 'Registrar otra donación', 'principal')}
     </div>
     ${nota('El QR es simulado. En el producto real abre la página del donante.')}`;
 }

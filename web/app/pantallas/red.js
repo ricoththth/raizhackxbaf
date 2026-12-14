@@ -3,7 +3,7 @@
 import { consultarEstado } from '../estado-red.js';
 import { cargarAportes } from '../datos.js';
 import { ESTADOS } from '/core/dominio.js';
-import { esc, fmt, txUrl, nota } from '../comun.js';
+import { esc, fmt, txUrl, nota, intro } from '../comun.js';
 
 const EXPLORADOR = 'https://stellar.expert/explorer/testnet';
 const ICONOS = { ok: '✔', alerta: '!', error: '✘' };
@@ -28,6 +28,7 @@ export async function redStellar() {
     ? `${datos.saldoXLM.toLocaleString('es-CO', { maximumFractionDigits: 2 })} XLM` : 'No disponible';
   const fila = (nombre, valor) => `<tr><th scope="row">${nombre}</th><td>${valor}</td></tr>`;
   return `<h1>Red Stellar</h1>
+    ${intro('Aquí ves si la aplicación está conectada a Stellar. Si algo falla, te decimos por qué y qué hacer.')}
     <div class="aviso ${resultado.nivel === 'ok' ? 'ok' : resultado.nivel === 'error' ? 'error' : ''}" role="status">
       <b>${ICONOS[resultado.nivel]} ${esc(resultado.titulo)}</b><br>${esc(resultado.detalle)}
       <p><button class="chico" data-accion="reconsultar">Volver a comprobar</button>

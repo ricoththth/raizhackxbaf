@@ -3,7 +3,7 @@ import { cargarAportes, leerUmbrales, leerAsignacion, buscarAporte } from '../da
 import {
   DEST, estadoActual, mensajeDestino, calcularInventario, faltantes, calcularImpacto, TIPOS_ITEM
 } from '/core/dominio.js';
-import { esc, fmt, enlace, nota, indicadorPasos, resumenItems } from '../comun.js';
+import { esc, fmt, enlace, nota, indicadorPasos, resumenItems, intro, chip } from '../comun.js';
 
 const ETAPAS = ['Aportes', 'Destino', 'Confirmar'];
 const AYUDA = [
@@ -17,22 +17,28 @@ export function inventario() {
   const um = leerUmbrales();
   const tipos = [...new Set([...TIPOS_ITEM, ...Object.keys(inv)])];
   const faltan = faltantes(inv, um).map(f => f.tipo);
-  const filas = tipos.map(t => {
+  // Una tarjeta por tipo: la cifra que importa (cuánto hay disponible), si alcanza, y el detalle en una línea.
+  const tarjetas = tipos.map(t => {
     const r = inv[t] || { recibido: 0, porIngresar: 0, disponible: 0, entregado: 0, interno: 0 };
     const umbral = um[t] ?? 5;
-    return `<tr><td>${esc(t)}</td><td>${r.recibido}</td><td>${r.porIngresar}</td><td><b>${r.disponible}</b></td>
-      <td>${r.entregado}</td><td>${r.interno}</td>
-      <td><input type="number" min="0" style="width:64px" data-umbral="${esc(t)}" value="${umbral}" aria-label="Alerta para ${esc(t)}"></td>
-      <td>${r.disponible <= umbral ? '<span class="tag final">se necesita</span>' : '<span class="tag">ok</span>'}</td></tr>`;
+    const falta = r.disponible <= umbral;
+    const sinAnotar = r.porIngresar ? ` · Sin anotar ${r.porIngresar}` : '';
+    return `<div class="inv-tarjeta ${falta ? 'falta' : ''}">
+      <h3>${esc(t)}</h3>
+      <div class="inv-cifra"><b>${r.disponible}</b><span>disponibles</span></div>
+      ${chip(falta ? 'Hace falta' : 'Suficiente', falta ? 'alerta' : 'ok')}
+      <p class="inv-detalle">Recibidos ${r.recibido} · Entregados ${r.entregado} · Uso interno ${r.interno}${sinAnotar}</p>
+      <label class="inv-umbral">Avisar cuando queden
+        <input type="number" min="0" data-umbral="${esc(t)}" value="${umbral}"> o menos</label></div>`;
   }).join('');
   return `<h1>Inventario</h1>
-    <div class="caja"><table>
-      <tr><th>Tipo</th><th>Recibido</th><th>Por ingresar</th><th>Disponible</th><th>Entregado</th><th>Uso interno</th><th>Alerta si ≤</th><th></th></tr>
-      ${filas}</table>
-      ${nota('Suma cantidades por tipo sin distinguir la unidad (bolsas, kits…): por definir. En el producto real se lee del contrato.')}</div>
+    ${intro('Lo que la fundación tiene guardado, por tipo de cosa. "Disponibles" es lo que ya está en el inventario y todavía no tiene destino.')}
     <div class="caja"><h3>Lo que hace falta</h3>
-      ${faltan.length ? `<p>${faltan.map(esc).join(', ')}</p>` : '<p class="vacio">Por ahora no falta nada.</p>'}</div>
-    ${enlace('#/admin/asignar/1', 'Asignar destino', 'principal')}`;
+      ${faltan.length ? `<p>${faltan.map(f => chip(f, 'alerta')).join(' ')}</p>` : '<p class="vacio">Por ahora no falta nada.</p>'}</div>
+    <div class="inv-grid">${tarjetas}</div>
+    <details class="ayuda"><summary>¿Cómo se cuentan las cantidades?</summary>
+      <p>Se suman las cantidades de cada tipo sin distinguir la unidad (bolsas, kits, unidades). En el producto real se leerán del contrato en Stellar.</p></details>
+    <div class="acciones">${enlace('#/admin/asignar/1', 'Decidir destino de lo que hay', 'principal')}</div>`;
 }
 
 export function asignarPaso(paso) {
@@ -42,7 +48,9 @@ export function asignarPaso(paso) {
   const siguiente = paso < 3
     ? `<button class="principal" data-accion="siguiente-asignar" data-paso="${paso}">Siguiente</button>`
     : `<button class="principal" data-accion="asignar">Firmar y registrar</button>`;
-  return `<h1>Asignar destino</h1>${indicadorPasos(paso, ETAPAS)}
+  return `<h1>Asignar destino</h1>
+    ${intro('Decide a dónde va lo que ya está en el inventario. Son tres pasos y al final verás el mensaje que recibirá el donante.')}
+    ${indicadorPasos(paso, ETAPAS)}
     <div class="caja">${cuerpo}</div><div class="acciones">${atras}${siguiente}</div>
     <details class="ayuda"><summary>¿Necesitas ayuda con este paso?</summary><p>${esc(AYUDA[paso - 1])}</p></details>`;
 }
@@ -89,14 +97,14 @@ export function impacto() {
     <div class="barra-dato"><span style="width:200px">${esc(DEST[k]?.texto || k)}</span>
       <div class="relleno" style="width:${Math.round((n / max) * 220)}px"></div><b>${n}</b></div>`).join('');
   return `<h1>Impacto</h1>
+    ${intro('A cuántas personas llegó lo donado y en qué se usó. Son solo números: nunca se muestran nombres.')}
     <div class="tarjetas">
-      <div class="tarjeta"><b>${imp.beneficiarios}</b><span>beneficiarios alcanzados</span></div>
+      <div class="tarjeta"><b>${imp.beneficiarios}</b><span>personas alcanzadas</span></div>
       <div class="tarjeta"><b>${imp.aportes}</b><span>aportes registrados</span></div>
-      <div class="tarjeta"><b>${imp.porEstado.entregado + imp.porEstado.uso_interno}</b><span>con destino final</span></div>
+      <div class="tarjeta"><b>${imp.porEstado.entregado + imp.porEstado.uso_interno}</b><span>aportes ya con destino</span></div>
     </div>
-    <div class="caja"><h3>Beneficiarios por destino</h3>${barras || '<p class="vacio">Aún no hay destinos registrados.</p>'}</div>
-    <div class="caja"><h3>Aportes por estado</h3>
-      <p>Recibidos: ${imp.porEstado.recibido} · En inventario: ${imp.porEstado.en_inventario} ·
-      Entregados: ${imp.porEstado.entregado} · Uso interno: ${imp.porEstado.uso_interno}</p></div>
-    ${nota('Rendición de cuentas agregada: solo números, nunca personas.')}`;
+    <div class="caja"><h3>Personas alcanzadas, según el destino</h3>${barras || '<p class="vacio">Aún no hay destinos registrados. Decide el destino de un aporte para verlo aquí.</p>'}</div>
+    <div class="caja"><h3>Dónde está cada aporte</h3>
+      <p>${chip(`Sin anotar: ${imp.porEstado.recibido}`)} ${chip(`En inventario: ${imp.porEstado.en_inventario}`)}
+      ${chip(`Entregados: ${imp.porEstado.entregado}`)} ${chip(`Uso interno: ${imp.porEstado.uso_interno}`)}</p></div>`;
 }
